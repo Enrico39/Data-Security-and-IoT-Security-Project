@@ -1,6 +1,6 @@
 # Backend: ricezione, verifica e archiviazione degli eventi
 
-Il backend Node.js riceve tramite MQTT gli eventi firmati dai gateway, li verifica secondo [`docs/event-schema.md`](../docs/event-schema.md), li archivia in MongoDB e conferma al gateway fino a quale evento non ci sono mancanze. Broker MQTT e database girano in Docker.
+Il backend Node.js riceve tramite MQTT gli eventi firmati dai gateway, li verifica secondo [`docs/event-schema.md`](../docs/event-schema.md), li archivia in MongoDB e conferma al gateway fino a quale evento non ci sono mancanze. Broker MQTT, database e rete blockchain Besu, su cui si ancorano i lotti di eventi, girano in Docker.
 
 ## Struttura
 
@@ -20,9 +20,10 @@ backend/
 ├── test/                     test automatici (node:test)
 ├── scripts/
 │   ├── replay-vectors.js     gateway simulato: pubblica docs/test-vectors sul broker
-│   └── check-db.sh           controllo del database con l'utente applicativo
-├── docker-compose.yml        Mosquitto e MongoDB
-└── infra/                    configurazione di Mosquitto e inizializzazione di MongoDB
+│   ├── check-db.sh           controllo del database con l'utente applicativo
+│   └── setup-besu.sh         generazione di chiavi, genesis e permessi della rete Besu
+├── docker-compose.yml        Mosquitto, MongoDB e Besu
+└── infra/                    configurazione di Mosquitto, MongoDB e Besu
 ```
 
 ## Elaborazione di un evento
@@ -47,6 +48,7 @@ I numeri progressivi di ogni gateway partono da 1.
 |---|---|---|---|
 | Mosquitto | `eclipse-mosquitto:2.1.2-alpine` | `127.0.0.1:1884` | Broker MQTT fra gateway e backend |
 | MongoDB | `mongo:8.0.38` | `127.0.0.1:27018` | Archivio degli eventi verificati |
+| Besu | `hyperledger/besu:26.11.3` | `127.0.0.1:8545` (JSON-RPC) | Rete blockchain permissioned su cui il contratto `AuditAnchor` registra i lotti |
 
 Le versioni delle immagini sono fissate: non si usa `latest`.
 
@@ -57,6 +59,8 @@ Le versioni delle immagini sono fissate: non si usa `latest`.
 - **Permessi per topic (ACL).** Il backend legge gli eventi di tutti i gateway e scrive conferme e policy. Ogni gateway usa il proprio `gateway_id` come nome utente e può pubblicare solo su `ac/v1/<gateway_id>/events` e leggere solo le proprie conferme e la propria policy.
 - **Minimo privilegio su MongoDB.** L'utente amministratore serve solo all'inizializzazione; il backend usa un utente con ruolo `readWrite` limitato al database `access_audit`, autenticato con SCRAM-SHA-256.
 - **Segreti fuori dal repository.** Le password stanno in `.env` (permessi `0600`) e gli hash MQTT in `infra/mosquitto/passwd` (proprietario: utente del broker, permessi `0600`). Entrambi sono esclusi da Git. Se una variabile manca, Docker Compose rifiuta di avviare i servizi.
+- **Blockchain permissioned.** Besu forma una rete privata con consenso QBFT. Solo gli account elencati in `infra/besu/permissions_config.toml` (amministratore del contratto e publisher del backend) possono inviare transazioni: il nodo rifiuta tutte le altre con `Sender account not authorized to send transactions`. La scoperta di altri nodi è disattivata, la porta P2P non è pubblicata e il JSON-RPC espone solo le API `ETH`, `NET`, `WEB3` e `QBFT`, senza quelle di amministrazione. Sulla catena vanno solo i commitment dei lotti (vedi `docs/event-schema.md` §8).
+- **Chiavi della rete fuori dal repository.** Le chiavi private di amministratore e publisher stanno in `.env`; genesis, chiave del nodo validatore e permessi in `infra/besu/`, con permessi `0600` ed esclusi da Git.
 - **Dati nei volumi Docker**, non nella cartella del progetto.
 - **Nessun avvio automatico** (`restart: "no"`).
 
@@ -98,7 +102,15 @@ umask 022
 
 Le password sono lette in una sotto-shell e passate al container come variabili d'ambiente, senza comparire nella cronologia dei comandi.
 
-**3. Avviare e controllare:**
+**3. Generare la rete Besu** (chiavi, genesis e account ammessi):
+
+```bash
+bash scripts/setup-besu.sh
+```
+
+Lo script aggiunge a `.env` l'URL della rete e le chiavi private dei due account, e stampa solo gli indirizzi pubblici. Va eseguito prima del primo avvio: senza i file di `infra/besu/`, Docker creerebbe al loro posto cartelle vuote.
+
+**4. Avviare e controllare:**
 
 ```bash
 docker compose config --quiet && echo "configurazione valida"
@@ -108,7 +120,7 @@ docker compose ps
 
 `docker compose config` va usato con `--quiet`: senza, stampa la configurazione completa con le password.
 
-**4. Installare le dipendenze e lanciare i test:**
+**5. Installare le dipendenze e lanciare i test:**
 
 ```bash
 npm ci --ignore-scripts
@@ -118,13 +130,13 @@ npm test
 
 Risultato atteso: `found 0 vulnerabilities` e tutti i test superati.
 
-**5. Avviare il backend** (il terminale resta occupato; si ferma con Ctrl+C):
+**6. Avviare il backend** (il terminale resta occupato; si ferma con Ctrl+C):
 
 ```bash
 npm start
 ```
 
-**6. Prova completa**, in un secondo terminale:
+**7. Prova completa**, in un secondo terminale:
 
 ```bash
 npm run replay
@@ -132,6 +144,20 @@ bash scripts/check-db.sh
 ```
 
 **Spegnimento** a fine sessione: Ctrl+C sul backend, poi `docker compose stop`. I dati restano nei volumi; `docker compose down -v` li cancella.
+
+## Rete Besu
+
+Dopo il primo avvio, il contratto `AuditAnchor` si installa e si collauda dalla cartella `blockchain/` come descritto nel suo README. L'indirizzo del contratto va aggiunto a `.env` come `ANCHOR_ADDRESS`.
+
+Per ricreare la rete da zero (si perdono catena e contratto installato):
+
+```bash
+docker compose rm -sf besu
+docker volume rm ac-backend_besu-data
+rm -f infra/besu/genesis.json infra/besu/node.key infra/besu/permissions_config.toml
+sed -i '/^# Rete Besu locale/d; /^BESU_/d; /^ANCHOR_ADDRESS=/d' .env
+bash scripts/setup-besu.sh
+```
 
 ## Chiavi dei gateway
 
@@ -171,4 +197,6 @@ Eseguita il 25/11/2026 con Mosquitto 2.1.2, MongoDB 8.0.38 e i vettori di `docs/
 | Algoritmo degli hash MQTT | `mosquitto_passwd` 2.1 dichiara Argon2id come predefinito, ma l'immagine ufficiale `2.1.2-alpine` non lo supporta: con `-H argon2id` restituisce `Unable to hash password` e, senza `-H`, ripiega senza avvisi su PBKDF2-SHA512 con 1000 iterazioni. Si usa quindi `-H sha512-pbkdf2` in modo esplicito. | Le iterazioni proteggono soprattutto password scelte da persone. Qui le password sono casuali da 32 caratteri alfanumerici (circa 190 bit), non indovinabili per tentativi. Rigenerare con Argon2id quando l'immagine ufficiale lo supporterà. |
 | Permessi del file `acl` | Mosquitto avvisa che il file è leggibile da tutti e non appartiene all'utente `mosquitto`, e che versioni future lo rifiuteranno. | Il file non contiene segreti ed è versionato. La sistemazione dei permessi di tutti i file del broker è prevista con l'introduzione di mTLS. |
 | Controllo della policy | Il controllo di `policy_version` e `policy_hash` contro le versioni emesse (§7, punto 7) non è ancora attivo: la distribuzione firmata della policy non è implementata. | Da aggiungere insieme alla pubblicazione della policy e al contratto `PolicyRegistry`. |
+| Un solo validatore Besu | La rete della demo ha un solo nodo validatore: se si ferma, non si producono blocchi. QBFT tollera guasti o comportamenti malevoli solo con almeno 4 validatori. | Sufficiente per dimostrare permissioning e ancoraggio sul PC di sviluppo. In un consorzio reale ogni organizzazione gestirebbe almeno un validatore, in UE. |
+| Chiavi degli account Besu in `.env` | Amministratore e publisher hanno chiavi software nello stesso file, sul PC di sviluppo. | In produzione la chiave di amministrazione starebbe fuori dal server del backend e quella del publisher in un modulo hardware (HSM). |
 | Compatibilità di MongoDB con il kernel | Le note di rilascio di MongoDB 8.0 segnalano crash all'avvio con i kernel Linux dalla 6.19 alla 7.0.13. Il kernel WSL in uso è il 6.18. | Verificare `uname -r` dopo gli aggiornamenti di WSL. |

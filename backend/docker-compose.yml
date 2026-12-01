@@ -1,4 +1,4 @@
-# Servizi di sviluppo del backend: broker MQTT e database.
+# Servizi di sviluppo del backend: broker MQTT, database e rete Besu.
 # Le porte sono pubblicate solo su 127.0.0.1: i servizi non sono raggiungibili
 # da altri computer della rete. Le credenziali arrivano dal file .env (escluso
 # da Git); senza le variabili richieste Compose rifiuta di avviare i servizi.
@@ -33,6 +33,36 @@ services:
       - mongo-data:/data/db
       - ./infra/mongo/init-app-user.js:/docker-entrypoint-initdb.d/init-app-user.js:ro
 
+  # Rete blockchain permissioned a un nodo validatore (QBFT) per l'ancoraggio
+  # dei lotti. Genesis, chiave del nodo e account ammessi si generano con
+  # scripts/setup-besu.sh e sono esclusi da Git. Solo gli account elencati in
+  # permissions_config.toml possono inviare transazioni; la scoperta di altri
+  # nodi è disattivata e la porta P2P non è pubblicata.
+  besu:
+    image: hyperledger/besu:26.11.3
+    container_name: ac-besu
+    restart: "no"
+    command:
+      - --genesis-file=/config/genesis.json
+      - --node-private-key-file=/config/node.key
+      - --data-path=/var/lib/besu
+      - --permissions-accounts-config-file-enabled
+      - --permissions-accounts-config-file=/config/permissions_config.toml
+      - --min-gas-price=0
+      - --discovery-enabled=false
+      - --rpc-http-enabled
+      - --rpc-http-host=0.0.0.0
+      - --rpc-http-api=ETH,NET,WEB3,QBFT
+      - --host-allowlist=localhost,127.0.0.1
+    ports:
+      - "127.0.0.1:8545:8545"
+    volumes:
+      - ./infra/besu/genesis.json:/config/genesis.json:ro
+      - ./infra/besu/node.key:/config/node.key:ro
+      - ./infra/besu/permissions_config.toml:/config/permissions_config.toml:ro
+      - besu-data:/var/lib/besu
+
 volumes:
   mosquitto-data:
   mongo-data:
+  besu-data:

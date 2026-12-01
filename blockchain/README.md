@@ -1,43 +1,58 @@
 # Registro on-chain dei lotti di eventi
 
-Progetto Hardhat con il contratto Solidity `AuditAnchor`, che registra sulla blockchain l'impronta di ogni lotto di eventi di accesso verificati dal backend. Chi possiede gli eventi originali può ricalcolare l'impronta di un lotto e confrontarla con quella registrata: un'alterazione del database successiva alla registrazione diventa evidente.
+Progetto Hardhat con il contratto Solidity `AuditAnchor`, un registro notarile minimale secondo il principio "dati off-chain, prove on-chain". Per ogni lotto di eventi di accesso verificati dal backend, sulla blockchain va solo un **commitment** da 32 byte. Il registro tiene traccia anche dello **stato di conservazione** del lotto e degli **accessi** agli eventi, con finalità dichiarata. Gli eventi restano nel database del backend.
 
-Il formato degli eventi e la formazione dei lotti sono descritti in [`docs/event-schema.md`](../docs/event-schema.md) (§8).
+Formazione dei lotti e calcolo del commitment sono descritti in [`docs/event-schema.md`](../docs/event-schema.md) (§8). Il contratto gira su una rete **Besu permissioned** locale, avviata con il `docker-compose.yml` del backend.
 
 ## Contenuto
 
 ```
 blockchain/
-├── contracts/AuditAnchor.sol   contratto del registro
-├── test/AuditAnchor.ts         test automatici (Mocha + ethers)
-├── hardhat.config.ts           configurazione di Hardhat
-├── package.json                dipendenze
-└── package-lock.json           versioni e impronte di integrità installate
+├── contracts/AuditAnchor.sol         contratto del registro
+├── test/AuditAnchor.ts               test automatici (Mocha + ethers), rete simulata
+├── scripts/deploy-audit-anchor.ts    installazione del contratto sulla rete Besu
+├── scripts/check-besu.ts             collaudo del contratto e del permissioning su Besu
+├── hardhat.config.ts                 configurazione di Hardhat e della rete Besu
+├── package.json                      dipendenze
+└── package-lock.json                 versioni e impronte di integrità installate
 ```
 
 ## Il contratto in breve
 
 | Funzione | Chi può chiamarla | Cosa fa |
 |---|---|---|
-| `anchorBatch(batchId, root, firstEventTime, lastEventTime, eventCount)` | solo `PUBLISHER_ROLE` (account del backend) | Registra l'impronta di un nuovo lotto ed emette `BatchAnchored` |
-| `getBatch(batchId)` | chiunque | Restituisce i dati di un lotto registrato |
-| `findRoot(root)` | chiunque | Indica se un'impronta è registrata e in quale lotto |
-| `grantRole` / `revokeRole` | solo `DEFAULT_ADMIN_ROLE` | Concede o revoca il ruolo di publisher, per esempio alla sostituzione della chiave del backend |
+| `anchorBatch(batchId, commitment, windowId)` | `PUBLISHER_ROLE` (backend) | Registra il commitment del lotto di una finestra temporale chiusa ed emette `BatchAnchored` |
+| `eraseBatch(batchId)` | `PUBLISHER_ROLE` | Dichiara cancellati gli eventi del lotto alla scadenza della conservazione ed emette `BatchErased` |
+| `notifyAccess(batchId, purpose, actorRole)` | `PUBLISHER_ROLE` | Registra un accesso agli eventi del lotto con finalità e ruolo; emette `BatchAccessed` senza modificare lo stato |
+| `setPurpose(purpose, allowed)` | `DEFAULT_ADMIN_ROLE` | Ammette o ritira una finalità di accesso |
+| `getBatch(batchId)`, `findCommitment(commitment)` | chiunque abbia accesso alla rete | Lettura del registro |
+| `grantRole` / `revokeRole` | `DEFAULT_ADMIN_ROLE` | Gestione dei ruoli, per esempio alla sostituzione della chiave del backend |
 
-Proprietà di sicurezza:
+### Protezione dei dati
 
-- **Scrittura riservata.** Solo il publisher registra lotti; l'amministratore gestisce i ruoli ma non scrive lotti (separazione dei compiti). Ruoli gestiti da `AccessControl` di OpenZeppelin.
-- **Lotti consecutivi.** Ogni lotto deve avere identificativo `nextBatchId`: non si può saltare un lotto né registrarlo due volte, anche quando il backend ritenta una transazione.
-- **Impronte uniche e immutabili.** Un'impronta si registra una sola volta e non esistono funzioni di modifica o cancellazione.
-- **Controlli prima della scrittura.** Impronta diversa da zero, almeno un evento, intervallo temporale coerente.
+Il progetto segue le indicazioni del corso (Lezione 10, slide 443–466) e delle linee guida EDPB 02/2025 su blockchain e GDPR:
+
+- **Nessun dato personale, pseudonimo o chiave crittografica on-chain.** Il registro contiene solo commitment, indice della finestra temporale e stato. Gli orari dei singoli eventi e il numero di eventi non compaiono in chiaro: il conteggio entra nel commitment.
+- **Commitment non ricollegabile.** Il commitment include un valore casuale (nonce) conservato solo nel database del backend. Chi possiede una copia degli eventi ma non il nonce non può collegarli all'ancora on-chain.
+- **Cancellazione.** Allo scadere della conservazione il backend elimina eventi e nonce, poi chiama `eraseBatch`. L'ancora resta come traccia tecnica senza capacità identificativa, e il registro attesta da quando il lotto non è più trattabile.
+- **Limitazione della finalità e trasparenza.** Ogni consultazione degli eventi da parte di un auditor produce un evento on-chain con finalità e **ruolo** (mai l'identità della persona). Le finalità ammesse sono solo quelle dichiarate dall'amministratore, in coerenza con il registro dei trattamenti. Un accesso a un lotto già cancellato non viene nascosto: risulta con `afterErasure = true`.
+- **Rete permissioned.** Besu con consenso QBFT e permissioning locale degli account: solo amministratore e publisher possono inviare transazioni. I nodi sono sotto il controllo del titolare, quindi non ci sono trasferimenti extra-UE dovuti alla replica dei blocchi.
+
+### Sicurezza
+
+- **Accesso riservato (Access Restriction).** Il backend scrive, l'amministratore gestisce ruoli e finalità ma non scrive lotti (separazione dei compiti). Ruoli gestiti da `AccessControl` di OpenZeppelin.
+- **Lotti consecutivi e finestre crescenti.** Ogni lotto deve avere identificativo `nextBatchId` e una finestra successiva all'ultima e già chiusa: non si può saltare, ripetere o retrodatare un lotto.
+- **Commitment unici e immutabili.** Un commitment si registra una sola volta e non si modifica. La cancellazione cambia solo lo stato e non si può annullare.
+- **Controlli prima della scrittura (Guard Check).** Commitment, finalità e ruolo diversi da zero, finestra valida, lotto esistente.
 - **Superficie ridotta.** Il contratto non riceve ether e non chiama altri contratti, quindi non è esposto a rientranza.
-- **Nessun dato personale on-chain.** Solo impronte da 32 byte, istanti e numero di eventi.
 
-Limite da dichiarare: il registro garantisce l'integrità dei lotti **dopo** la registrazione. Gli eventi non ancora inclusi in un lotto registrato sono protetti solo dalla firma del gateway, e sulla rete locale di sviluppo il registro è controllato dal gruppo stesso.
+Limite da dichiarare: il registro garantisce l'integrità dei lotti **dopo** la registrazione. Gli eventi non ancora inclusi in un lotto registrato sono protetti solo dalla firma del gateway. Sulla rete di sviluppo il registro è controllato dal gruppo stesso.
 
 ## Comandi
 
 Requisiti: Node.js 22 o successivo.
+
+**Test sulla rete simulata di Hardhat:**
 
 ```bash
 cd blockchain
@@ -46,9 +61,21 @@ npm audit --omit=dev
 npx hardhat test
 ```
 
-Risultato atteso: `found 0 vulnerabilities` e `15 passing`.
+Risultato atteso: `found 0 vulnerabilities` e `24 passing`. La prima esecuzione dei test scarica il compilatore Solidity indicato in `hardhat.config.ts`.
 
-`npm ci` installa esattamente le versioni registrate in `package-lock.json`. La prima esecuzione dei test scarica il compilatore Solidity indicato in `hardhat.config.ts`.
+**Installazione e collaudo su Besu**, con la rete avviata (README del backend, sezione "Prima configurazione"):
+
+```bash
+(set -a; . ../backend/.env; set +a; npx hardhat run scripts/deploy-audit-anchor.ts --network besu)
+```
+
+Lo script stampa l'indirizzo del contratto, da aggiungere a `backend/.env` come `ANCHOR_ADDRESS=...`. Poi:
+
+```bash
+(set -a; . ../backend/.env; set +a; npx hardhat run scripts/check-besu.ts --network besu)
+```
+
+Risultato atteso: quattro controlli `OK` e `Collaudo superato.` La sotto-shell fra parentesi carica URL e chiavi da `backend/.env` solo per quel comando, senza scriverle nella cronologia.
 
 ## Dipendenze e vulnerabilità note
 
@@ -74,6 +101,6 @@ Lo script di installazione di `esbuild` (dipendenza di sviluppo) non è autorizz
 
 ## Configurazione
 
-`hardhat.config.ts` è quello generato dal modello ufficiale. La rete `sepolia` legge URL e chiave privata con `configVariable`, cioè da variabili d'ambiente o dal keystore cifrato di Hardhat: **nessuna chiave è scritta nel file**. Per la demo si usa la rete simulata locale.
+`hardhat.config.ts` deriva dal modello ufficiale. La rete `besu` legge URL e chiavi private con `configVariable`, cioè da variabili d'ambiente: **nessuna chiave è scritta nel file**. Il prezzo del gas è zero, come configurato nella genesis della rete privata. Non è configurata alcuna rete pubblica.
 
 I file per assistenti IA generati da `hardhat --init` (`AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`) sono esclusi dal `.gitignore` di questa cartella: nel repository vale l'`AGENTS.md` del gruppo.

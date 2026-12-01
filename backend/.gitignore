@@ -1,3 +1,7 @@
 # Segreti locali: mai versionare.
 .env
 infra/mosquitto/passwd
+infra/besu/genesis.json
+infra/besu/node.key
+infra/besu/permissions_config.toml
+infra/besu/work/

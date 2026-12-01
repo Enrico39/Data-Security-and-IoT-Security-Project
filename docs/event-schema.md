@@ -1,6 +1,6 @@
 # Formato degli eventi e interfaccia gateway ↔ backend
 
-**Stato:** bozza da approvare (v0.3, allineata alle decisioni della riunione dell'11 novembre 2026 e al terminale a due fattori, badge e PIN, adottato il 26 novembre 2026)
+**Stato:** bozza da approvare (v0.4, allineata alle decisioni della riunione dell'11 novembre 2026, al terminale a due fattori, badge e PIN, adottato il 26 novembre 2026, e alle indicazioni del corso su blockchain e GDPR)
 **Ambito:** definisce l'unico punto di contatto fra la parte IoT (Arduino, Raspberry Pi 1) e la parte Data Security (backend, blockchain, DApp). Tutto ciò che sta prima della pubblicazione MQTT è responsabilità del gateway; tutto ciò che sta dopo è responsabilità del backend.
 
 **Componenti coinvolti** (da `architecture_guidelines.md`):
@@ -10,7 +10,7 @@
 | Gateway | Raspberry Pi Zero W, servizio in Python, SQLite locale | Firma e pubblica gli eventi, conserva la coda offline, riceve la policy |
 | Broker | Mosquitto sul PC, mTLS, ACL per topic | Trasporto |
 | Backend | Node.js + Express, MQTT.js, MongoDB | Verifica, deduplica, archivia, conferma, forma i lotti |
-| Registro | Contratto Solidity su rete Hardhat locale | Ancoraggio dei lotti e delle versioni di policy |
+| Registro | Contratto Solidity su rete Besu permissioned (QBFT) | Ancoraggio dei lotti, stato di conservazione, registro degli accessi, versioni di policy |
 
 ---
 
@@ -20,7 +20,7 @@
 2. **Pseudonimizzazione.** L'operatore è identificato da uno pseudonimo calcolato con una funzione a chiave (§3). Solo il titolare del trattamento, che possiede la chiave e l'anagrafica dei badge, può ricondurlo a una persona.
 3. **Firma alla fonte.** Ogni evento è firmato dal gateway nel momento in cui prende la decisione; la firma resta verificabile anche dopo il salvataggio nel database.
 4. **Idempotenza.** Il backend deve poter ricevere lo stesso evento più volte (ritrasmissioni, coda offline) senza duplicarlo.
-5. **Nulla di personale on-chain.** Sulla blockchain vanno solo radici di Merkle dei lotti di eventi e hash delle versioni della policy.
+5. **Nulla di personale on-chain.** Sulla blockchain non vanno dati personali, pseudonimi né chiavi crittografiche, nemmeno sotto forma di hash diretto: solo commitment con valore casuale segreto (§8), indici di finestre temporali e stati. La rete è permissioned (Besu), sotto il controllo del titolare.
 
 ---
 
@@ -198,7 +198,7 @@ La policy è un documento JSON firmato dal backend con una chiave dedicata (`ES2
 - **Revoca:** si imposta `active: false` (oppure si rimuove lo pseudonimo) e si emette una nuova versione. Ogni revoca incrementa `version`.
 - **Scadenza:** oltre `expires_at` il gateway nega tutti gli accessi con `POLICY_EXPIRED`. È questo che limita per quanto tempo un gateway disconnesso può continuare ad applicare una policy vecchia, ignorando revoche avvenute nel frattempo.
 - **Verifica sul gateway:** firma valida, `version` maggiore di quella installata, `expires_at` nel futuro. Altrimenti il documento viene scartato.
-- **Ancoraggio:** per ogni versione il backend registra `(version, SHA-256 della forma canonica di policy)` nel contratto `PolicyRegistry`. Il gateway non deve parlare con la blockchain.
+- **Ancoraggio:** la policy contiene pseudonimi, quindi per ogni versione il backend registra nel contratto `PolicyRegistry` un commitment con valore casuale segreto, come per i lotti (§8), e non l'hash diretto del documento. Il gateway non deve parlare con la blockchain.
 
 ---
 
@@ -220,14 +220,50 @@ Gli eventi che superano i controlli vengono salvati integralmente (busta compres
 
 ## 8. Lotti e ancoraggio on-chain
 
-*Proposta: le linee guida confermano l'ancoraggio di un hash per lotto; l'albero di Merkle compare fra le opzioni facoltative ed è proposto come parte della componente di sicurezza dei dati.*
+Il contratto è `AuditAnchor` (`blockchain/contracts/AuditAnchor.sol`), installato su una rete Besu permissioned con consenso QBFT. Lo schema segue il modello "dati off-chain, prove on-chain" della Lezione 10 (slide 463–466).
 
-- Il backend chiude un lotto ogni *N* eventi o ogni *T* minuti, quale delle due condizioni si verifica prima.
-- Con gli eventi del lotto costruisce un **albero di Merkle** con separazione di dominio fra foglie e nodi interni, come in RFC 6962:
-  - foglia: `SHA-256(0x00 || canonical(busta))`
-  - nodo interno: `SHA-256(0x01 || sinistro || destro)`
-- La radice viene registrata nel contratto `AuditAnchor` insieme a numero del lotto e intervallo temporale.
-- Per un singolo evento, il backend fornisce la **prova di inclusione** (gli hash fratelli lungo il cammino). Chiunque abbia l'evento e la prova può ricalcolare la radice e confrontarla con quella on-chain, senza vedere gli altri eventi del lotto.
+### 8.1 Finestre temporali
+
+- Il backend raggruppa gli eventi per **finestre di durata fissa** (`windowSeconds`, predefinita un'ora), numerate con `windowId = floor(t / windowSeconds)`.
+- La finestra di un evento dipende dall'istante di **ricezione** nel backend, non da `ts`: un evento offline arrivato in ritardo entra nella finestra in cui arriva.
+- Il backend registra un lotto per **ogni** finestra chiusa, anche senza eventi. In questo modo sulla catena non compare nemmeno se, in una certa ora, qualcuno è passato dal varco.
+- Il contratto accetta solo finestre già chiuse e successive all'ultima registrata. Una finestra può mancare solo se il backend era spento.
+
+### 8.2 Albero di Merkle e commitment
+
+Con gli eventi del lotto, in ordine di `(gateway_id, seq)`, il backend costruisce un albero di Merkle con separazione di dominio come in RFC 6962:
+
+- foglia: `SHA-256(0x00 || canonical(busta))`;
+- nodo interno: `SHA-256(0x01 || sinistro || destro)`;
+- albero vuoto: `SHA-256("")`.
+
+Poi genera un **nonce** casuale di 32 byte, lo conserva solo nel proprio database (mai on-chain, mai nei log) e calcola:
+
+```
+commitment = SHA-256( 0x02 || nonce || radice || conteggio (uint32, big-endian) || windowId (uint64, big-endian) )
+```
+
+Sulla catena vanno solo `commitment` e `windowId`. Il byte `0x02` separa il commitment da foglie e nodi. Il conteggio degli eventi è dentro il commitment, quindi non compare in chiaro.
+
+Senza il nonce il commitment non si può ricollegare agli eventi, nemmeno da chi ne possiede una copia. È il "commitment / hash con chiave" indicato dalla Lezione 10 (slide 457).
+
+### 8.3 Verifica
+
+- **Lotto intero:** chi dispone di eventi e nonce, cioè il titolare o l'auditor autorizzato, ricalcola radice e commitment e li confronta con `getBatch(batchId)`.
+- **Singolo evento:** il backend fornisce la **prova di inclusione** (gli hash fratelli lungo il cammino) insieme a nonce, conteggio e finestra. Chi la riceve ricalcola il commitment senza vedere gli altri eventi del lotto.
+
+### 8.4 Conservazione e cancellazione
+
+Allo scadere del periodo di conservazione, da fissare nel registro dei trattamenti, il backend cancella gli eventi del lotto **e il nonce**, poi chiama `eraseBatch(batchId)`. Il commitment resta sulla catena come traccia tecnica, ormai priva di capacità identificativa. Il registro attesta da quale momento il lotto non è più trattabile.
+
+### 8.5 Registro degli accessi
+
+Quando un auditor consulta o esporta dalla dashboard gli eventi di un lotto, il backend chiama `notifyAccess(batchId, purpose, actorRole)`:
+
+- `purpose` deve essere fra le finalità ammesse dall'amministratore del contratto (oggi `AUDIT_SICUREZZA`);
+- `actorRole` è un ruolo (`AUDITOR`, `DPO`), mai l'identità della persona, che resta nei log del backend.
+
+Un accesso a un lotto già cancellato non viene rifiutato ma registrato con `afterErasure = true`, così l'anomalia resta visibile.
 
 ---
 
@@ -240,7 +276,6 @@ Restano aperti:
 1. **Conservazione delle chiavi sul Pi:** chiave di firma ECDSA e `K_pseud` su file con permessi ristretti, oppure su un secure element (es. ATECC608)? Il limite va dichiarato.
 2. **Enrollment:** badge e PIN (verificatore Argon2id) si registrano localmente sul Pi; al backend arrivano solo pseudonimo e ruolo?
 3. **Più terminali:** uno o più terminali per gateway nella demo?
-4. **Parametri:** dimensione e durata dei lotti (*N*, *T*), validità della policy, tolleranza sull'orario.
+4. **Parametri:** durata delle finestre (§8.1), periodo di conservazione dei lotti (§8.4), validità della policy, tolleranza sull'orario.
 5. **Prestazioni sul Pi Zero W:** tempi di firma ECDSA, canonicalizzazione e Argon2id da misurare sull'hardware reale.
-6. **Albero di Merkle:** adozione per i lotti (§8).
-7. **Challenge del badge fallita:** il terminale segnala `BADGE_FAIL` senza un UID affidabile, quindi non c'è uno pseudonimo da registrare. Serve un evento di sistema (per esempio `BADGE_REJECTED`, senza `subject`) per contare i tentativi con carte incompatibili o clonate male?
+6. **Challenge del badge fallita:** il terminale segnala `BADGE_FAIL` senza un UID affidabile, quindi non c'è uno pseudonimo da registrare. Serve un evento di sistema (per esempio `BADGE_REJECTED`, senza `subject`) per contare i tentativi con carte incompatibili o clonate male?
