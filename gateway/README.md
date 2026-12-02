@@ -12,6 +12,17 @@ Servizio Python del controllore al varco (Pi 1). Comunica via USB seriale con l'
 
 ## Installazione sul Raspberry Pi Zero W (`armv6l`)
 
+### Setup automatico in un comando (consigliato)
+
+```bash
+cd gateway
+bash setup_pi.sh
+```
+
+Lo script installa i pacchetti precompilati via `apt`, crea `.venv`, prepara `.env` (`0600`), inizializza chiavi e SQLite ed esegue i test automatici.
+
+### Setup manuale equivalente
+
 ```bash
 sudo apt update
 sudo apt install -y python3-serial python3-cryptography python3-argon2 python3-paho-mqtt python3-gpiozero python3-venv
