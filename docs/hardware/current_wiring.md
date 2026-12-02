@@ -1,30 +1,44 @@
-# Banco a due fattori — 26 novembre 2026
+# Banco a due fattori collaudato — 2 dicembre 2026
 
-Elegoo Uno R3 con RC522 MINI, display HW-787AB e tastierino passivo 3×4.
-Lo [sketch di prova](../../tests/integrazione/test_rc522_oled_pin/test_rc522_oled_pin.ino) usa badge → PIN.
+Elegoo Uno R3 con lettore **RC522 MINI (`XFW-ETLIVE`)**, display **OLED HW-787AB**, **tastierino passivo 3×4** e **modulo LED bicolore (`KY-011`)**, collegato via USB al **Raspberry Pi Zero W** con il firmware [`firmware/terminal_2fa/terminal_2fa.ino`](../../firmware/terminal_2fa/terminal_2fa.ino) e il servizio Python [`gateway/`](../../gateway/README.md).
 AS608, 74HC595, rotella e pulsanti del display sono scollegati.
+
+![Cablaggio terminale 2FA collaudato](terminal_2fa_wiring.jpg)
 
 | Elemento | Collegamenti sull’Uno |
 |---|---|
-| RC522 MINI | SDA/SS → D10, MOSI → D11, MISO → D12, SCK → D13. 3V3 e RST → 3,3 V, GND comune, IRQ libero. |
-| Display | OLED_SDA → A4, OLED_SCL → A5, 3V3 → 3,3 V, GND comune. Lo sketch usa I²C software senza pull-up a 5 V. |
-| Tastierino, contatti 1–4 | Righe da cima a fondo → D7, D8, D9, A0 rispettivamente. |
-| Tastierino, contatti 5–7 | Colonne da sinistra a destra → A1, A2, A3 rispettivamente. Sette fili diretti, pull-up interne, nessun filo di alimentazione. |
+| **RC522 MINI** | `SDA/SS` → **D10**, `MOSI` → **D11**, `MISO` → **D12**, `SCK` → **D13**. `3V3` e `RST` → **3,3 V**, `GND` comune, `IRQ` libero. |
+| **Display OLED (HW-787AB)** | `OLED_SDA` → **A4**, `OLED_SCL` → **A5**, `VCC` → **3,3 V**, `GND` comune. I²C software senza pull-up a 5 V. |
+| **Tastierino 3×4 (righe, contatti 1–4)** | Dall'alto in basso → **D7, D8, D9, A0**. |
+| **Tastierino 3×4 (colonne, contatti 5–7)** | Da sinistra a destra → **A1, A2, A3**. Sette fili diretti, pull-up interne, nessuna alimentazione. |
+| **LED bicolore (`KY-011`)** | Pin centrale (rosso) → **D5**, pin `S` (verde) → **D6**, pin `-` (GND) → **resistenza di limitazione in serie** (220 Ω–1 kΩ, necessaria perché `R1` sulla schedina è 0 Ω) → **GND**. |
 
-Per la numerazione del tastierino mantenere l’orientamento della
-[calibrazione originale](../../tests/tastierino/test_keypad/README.md).
-D0/D1 sono riservati alla seriale USB. D2–D6 restano liberi.
+Per la numerazione del tastierino mantenere l’orientamento della [calibrazione originale](../../tests/tastierino/test_keypad/README.md).
+`D0`/`D1` sono riservati alla seriale USB verso il Raspberry Pi Zero W. `D2`–`D4` restano liberi.
 
-Nella prova RFID riferita il 26 novembre i segnali erano diretti, senza resistenze.
-Il cablaggio previsto usa un partitore su ciascuna uscita D10, D11 e D13:
-1 kΩ tra uscita Uno e ingresso RC522, 2 kΩ tra ingresso RC522 e massa.
-MISO è diretto. Il budget di corrente complessivo sulla linea 3,3 V resta da verificare.
+### Note elettriche e architetturali
 
-Per la prova presentare un badge, digitare il PIN fittizio `1234` e premere `#`.
-Ogni cifra resta visibile per 650 ms. Il tasto `*` cancella una cifra e, a campo vuoto,
-torna al badge. Il tentativo scade dopo 30 secondi dalla lettura del badge.
-Lo sketch accetta qualunque UID leggibile. L’associazione badge-operatore,
-la verifica del PIN sul Pi e la decisione secondo ruolo, turno e revoca appartengono al progetto.
+- **Posizione del LED sul banco:** nell'architettura di riferimento il LED (attuatore simulato) è previsto sui GPIO del Raspberry Pi; in questo montaggio di banco è collegato provvisoriamente ai pin `D5`/`D6` dell'Uno perché il Pi Zero W usato nella prova non dispone di header GPIO saldati. Il codice lato Pi (`gateway/led.py`) rimane predisposto per spostare il LED sui GPIO del Pi non appena disponibile un Pi con header.
+- **Livelli SPI RC522:** nella prova di banco del 2 dicembre i segnali SPI erano diretti senza partitori; il cablaggio raccomandato per proteggere nel tempo gli ingressi a 3,3 V dell'RC522 prevede partitori **1 kΩ / 2 kΩ** su `D10`, `D11` e `D13` (`MISO` su `D12` resta diretto).
+
+### Verbale del collaudo hardware — 2 dicembre 2026
+
+Collaudo eseguito su **Elegoo Uno R3 + Raspberry Pi Zero W (`armv6l`, Python 3.13.5, Debian Trixie)** in modalità offline locale (`gateway/main.py` + `firmware/terminal_2fa/terminal_2fa.ino`):
+
+- **Tempi crittografici misurati sul Pi Zero W:**
+  - Canonicalizzazione `RFC 8785` + firma `ECDSA P-256`: **~200 ms**.
+  - Verifica PIN `Argon2id` (`19 MiB, t=2, p=1`, minimo OWASP): **~2,01 s** (`12 MiB`: 1,33 s; `32 MiB`: 3,09 s).
+- **Scenari verificati dal vivo con badge MIFARE Classic (Crypto1 settore 1) + PIN 4 cifre:**
+  - **Scenario 1 (in turno, credenziali corrette):** `ACCESS_GRANTED` firmato e accodato in SQLite, LED passato da rosso a verde per 5 secondi, poi ritorno a rosso con evento `SIMULATED_UNLOCK_ENDED`.
+  - **Scenario 2 (fuori turno, stesse credenziali corrette):** PIN verificato (`Argon2id` OK), accesso negato per policy (`ACCESS_DENIED`, `reason=OUT_OF_SHIFT`), LED rimasto rosso.
+  - **Casi di errore verificati:** badge non registrato (`BADGE_UNKNOWN`), annullamento con `*` (`CANCELLED`), PIN errato (`PIN_WRONG`), challenge RF fallita (`BADGE_FAIL`).
+- **Nota operativa sul Pi:** sul dispositivo usato era attivo un servizio di un altro progetto (`arkart-bridge.service`) che apriva la stessa porta `/dev/ttyACM*`; fermato il servizio, la comunicazione seriale è risultata pulita senza perdita di caratteri.
+
+---
+
+## Archivio del banco — 26 novembre 2026
+
+Configurazione precedente senza LED bicolore sull'Uno, usata con lo [sketch di prova](../../tests/integrazione/test_rc522_oled_pin/test_rc522_oled_pin.ino) (stessi collegamenti per RC522, OLED e tastierino).
 
 ---
 

@@ -5,6 +5,8 @@
 MFRC522 reader(10, 0xFF);
 const byte rows[] = {7, 8, 9, A0};
 const byte cols[] = {A1, A2, A3};
+const byte ledRedPin = 5;
+const byte ledGreenPin = 6;
 const char keys[] = "123456789*0#";
 
 enum Phase { Offline, Badge, WaitingPin, Entering, WaitingResult, Result };
@@ -53,12 +55,18 @@ void emitMessage(const __FlashStringHelper* verb) {
   Serial.println(session);
 }
 
-void finish(const char* message) {
+void setLed(bool granted) {
+  digitalWrite(ledRedPin, granted ? LOW : HIGH);
+  digitalWrite(ledGreenPin, granted ? HIGH : LOW);
+}
+
+void finish(const char* message, bool granted = false) {
   clearPin();
   clearUid();
   session[0] = 0;
   phase = Result;
   resultAt = millis();
+  setLed(granted);
   screen(message);
 }
 
@@ -94,7 +102,7 @@ void receiveFrame() {
   } else if ((phase == WaitingPin || phase == WaitingResult) && strcmp(frame, "DENY") == 0) {
     finish("ACCESSO NEGATO");
   } else if (phase == WaitingResult && strcmp(frame, "ALLOW") == 0) {
-    finish("ACCESSO CONSENTITO");
+    finish("ACCESSO CONSENTITO", true);
   }
 }
 
@@ -188,6 +196,9 @@ void pollKeypad() {
 
 void setup() {
   Serial.begin(9600);
+  pinMode(ledRedPin, OUTPUT);
+  pinMode(ledGreenPin, OUTPUT);
+  setLed(false);
   for (byte col : cols) pinMode(col, INPUT_PULLUP);
   releaseBus();
   SPI.begin();
@@ -214,6 +225,7 @@ void loop() {
   }
   if (phase == Result && millis() - resultAt >= 5000UL) {
     phase = Offline;
+    setLed(false);
     screen("ATTESA PI");
     Serial.println(F("READY"));
     lastReadyAt = millis();
