@@ -18,7 +18,7 @@ from typing import Any
 
 import rfc8785
 from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from argon2.exceptions import InvalidHash, VerificationError, VerifyMismatchError
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -117,5 +117,5 @@ def verify_pin(pin_hash: str, pin: str) -> bool:
     """Verifica il PIN contro il verificatore Argon2id."""
     try:
         return PIN_HASHER.verify(pin_hash, pin)
-    except (VerifyMismatchError, VerificationError, InvalidHashError):
+    except (VerifyMismatchError, VerificationError, InvalidHash):
         return False
