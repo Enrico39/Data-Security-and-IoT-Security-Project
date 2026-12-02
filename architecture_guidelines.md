@@ -182,36 +182,43 @@ Le linee guida precedenti costituiscono la base attuale: MQTT con mTLS, firme EC
 
 ### A. Blockchain e smart contract
 
-Il gruppo ha scelto Solidity per il contratto EVM e Hardhat per compilazione, test e deploy. Per la demo è proposta una rete Hardhat locale sul PC.
+Il gruppo ha scelto Solidity per il contratto EVM e Hardhat per compilazione, test e deploy. Per la demo è stata adottata una rete **Hyperledger Besu permissioned** locale (consenso QBFT, avviata via Docker nel backend), con il contratto `AuditAnchor` conforme al principio *dati off-chain, prove on-chain* (Lezione 10, slide 443–466, ed EDPB 02/2025). Dettagli completi in [blockchain/README.md](blockchain/README.md) e [docs/event-schema.md](docs/event-schema.md) (§8).
 
 | Argomento | Domanda da risolvere | Percorsi da discutere | Decisione del gruppo |
 | --- | --- | --- | --- |
-| Piattaforma e linguaggio | Su quale piattaforma eseguiamo il contratto? | EVM con contratto Solidity. | **Confermato: Solidity con Hardhat.** |
-| Rete della demo | Dove eseguiamo il contratto? | Rete Hardhat locale sul PC. Documentare che la rete è controllata dal gruppo. | Proposta per la demo. |
-| Funzioni del contratto | Quali dati registra e chi può scriverli? | Hash del lotto, ID lotto e autorizzazione del publisher. Definire duplicati, amministratore e cambio del publisher. | Da compilare |
-| Formazione del lotto | Come colleghiamo eventi e hash depositato? | Ordinamento e serializzazione deterministici; hash dell'intero lotto o Merkle root se serve provare singoli eventi. Definire frequenza o dimensione del lotto. | Da compilare |
-| Integrazione e conferma | Come il backend sa che il deposito è riuscito? | Client della piattaforma scelta, ricevuta/esito verificato, ritentativi e recupero dopo riavvio. | Da compilare |
-| Sviluppo e test | Come compiliamo, testiamo e distribuiamo? | Hardhat per testare deposito autorizzato, rifiuto di scritture non autorizzate e gestione dei duplicati. | **Hardhat confermato.** Versioni e comandi da definire. |
+| Piattaforma e linguaggio | Su quale piattaforma eseguiamo il contratto? | EVM con contratto Solidity (`0.8.34`) e OpenZeppelin `AccessControl` (`5.6.1`). | **Confermato e implementato: Solidity con Hardhat.** |
+| Rete della demo | Dove eseguiamo il contratto? | Rete **Besu permissioned** locale (QBFT, permissioning account) avviata con Docker; rete simulata Hardhat per i test automatici. | **Implementato** ([blockchain/README.md](blockchain/README.md)). |
+| Funzioni del contratto | Quali dati registra e chi può scriverli? | `AuditAnchor`: `anchorBatch` (commitment + finestra), `eraseBatch` (stato `Erased` per cancellazione GDPR), `notifyAccess` (finalità + ruolo tecnico), `setPurpose` e gestione ruoli (`PUBLISHER_ROLE` vs `DEFAULT_ADMIN_ROLE`). | **Implementato e testato** ([blockchain/contracts/AuditAnchor.sol](blockchain/contracts/AuditAnchor.sol)). |
+| Formazione del lotto | Come colleghiamo eventi e hash depositato? | Finestre temporali fisse (`windowSeconds`), albero di Merkle con domain separation RFC 6962 (`0x00`/`0x01`) e `commitment = SHA-256(0x02 \|\| nonce \|\| radice \|\| conteggio \|\| windowId)` con `nonce` casuale conservato solo off-chain. | **Definito** in [docs/event-schema.md](docs/event-schema.md) (§8); batcher backend da collegare. |
+| Integrazione e conferma | Come il backend sa che il deposito è riuscito? | Client ethers.js dal backend verso Besu, registrazione separata di ricezione, verifica e ancoraggio confermato, recupero dopo riavvio. | Da integrare nel backend (deploy e collaudo Besu già scriptati). |
+| Sviluppo e test | Come compiliamo, testiamo e distribuiamo? | Hardhat 3 (`npx hardhat test`) su rete simulata + script `deploy-audit-anchor.ts` e `check-besu.ts` su Besu. | **Implementato e verificato** ([blockchain/README.md](blockchain/README.md)). |
 
 Fonti tecniche: [linguaggi Ethereum](https://ethereum.org/developers/docs/smart-contracts/languages/), [reti di sviluppo Ethereum](https://ethereum.org/developers/docs/development-networks/), [chaincode Fabric](https://hyperledger-fabric.readthedocs.io/en/latest/chaincode_lifecycle.html).
 
 ### B. Crittografia e gestione delle chiavi
 
-Compilare una scelta per ogni uso. La curva della firma dei log, quella usata da TLS e quella prevista dalla blockchain possono essere diverse. Firma, cifratura, hash e derivazione del PIN svolgono funzioni distinte.
+Compilare una scelta per ogni uso. La curva della firma dei log, quella usata da TLS e quella prevista dalla blockchain svolgono funzioni distinte. **Regola adottata:** usare esclusivamente primitive e librerie standard/auditate (*nessuna implementazione crittografica custom*), concentrando il lavoro progettuale sul protocollo, sulla canonicalizzazione, sulla separazione di dominio e sul ciclo di vita delle chiavi.
 
 | Uso | Cosa occorre decidere | Base attuale e punti aperti | Decisione del gruppo |
 | --- | --- | --- | --- |
-| Firma degli eventi | Come rendiamo interoperabili Pi e backend? | ECDSA P-256 sul Pi, verifica in Node. Prova iniziale con firma DER e stessi byte del payload su entrambi. | P-256 è la base. Libreria, encoding e formato firmato da validare. |
-| Seriale Arduino-Pi | Il cavo e i connettori sono nel perimetro fidato? | USB interna all'alloggiamento protetto. Validare messaggi, fase e ID di sessione. | **Demo: seriale in chiaro con PIN fittizi.** |
-| MQTT con mTLS | Versione TLS, certificati, algoritmo delle chiavi, CA e rinnovo/revoca. | TLS 1.3 previsto. Distinguere autenticazione con certificato, accordo di chiavi e cifratura della sessione. Confermare compatibilità broker/client. | Da compilare |
-| PIN | Libreria, parametri di derivazione e politica dei tentativi. | Argon2id con salt sul Pi. Misurare memoria e latenza sull'hardware disponibile; proposta per il Pi: [tre errori consecutivi e blocco di 60 secondi per operatore](firmware/terminal_2fa/README.md#politica-proposta-per-il-servizio-pi), con persistenza al riavvio. | Da compilare |
-| Hash degli eventi e dei lotti | Funzione di hash, encoding, ordine e concatenazione. | Da specificare. SHA-256 è un candidato per i dati applicativi; se si usa EVM distinguere Keccak-256 da SHA3-256 nelle operazioni della piattaforma. | Da compilare |
-| Firma della transazione blockchain | Chi firma il deposito? | L'account EVM del backend firma con secp256k1. Il backend verifica la firma P-256 del gateway prima di formare il lotto. | Configurare l'account di sviluppo. |
-| Ciclo di vita delle chiavi | Come vengono generate, installate, protette, sostituite e revocate? | Distinguere chiave seriale, firma gateway, TLS/CA e publisher blockchain. Decidere se protezione software è sufficiente alla demo e dichiararne i limiti. | Da compilare |
+| Firma degli eventi | Come rendiamo interoperabili Pi e backend? | **ECDSA P-256 (`ES256`)** con **SHA-256**, nonce deterministico **RFC 6979**, forma canonica **RFC 8785** (UTF-8), codifica **DER + base64**, contesto `ctx` e rotazione via `kid`. Librerie fissate: `cryptography` 50.0.2 + `rfc8785` 0.1.4 (Pi), `node:crypto` + `canonicalize` 5.1.0 (backend). | **Validato** in [tests/signature_interop/README.md](tests/signature_interop/README.md) e [backend/src/signature.js](backend/src/signature.js). |
+| Pseudonimizzazione | Come evitiamo UID/nomi negli eventi? | `subject = hex(HMAC-SHA256(K_pseud, badge_uid))` con chiave segreta `K_pseud` (32 byte) sul gateway e presso il titolare. Impedisce l'enumerazione degli UID. | **Definito** in [docs/event-schema.md](docs/event-schema.md) (§3); da integrare nel Pi. |
+| Seriale Arduino-Pi | Il cavo e i connettori sono nel perimetro fidato? | USB interna all'alloggiamento protetto. Validare messaggi, fase e ID di sessione. Se il bus fosse esposto, valutare cifratura autenticata lightweight (es. Ascon-128 / ChaCha20-Poly1305) verificando RAM/Flash sull'Uno. | **Demo: seriale in chiaro con PIN fittizi.** |
+| MQTT con mTLS | Versione TLS, certificati, algoritmo delle chiavi, CA e rinnovo/revoca. | **TLS 1.3 con mTLS** (certificati ECDSA P-256 + scambio chiavi `ECDHE` + cifratura simmetrica del traffico). Oggi Mosquitto gira in chiaro su `127.0.0.1` con autenticazione utente/password e ACL per topic. | **mTLS previsto** (step aperto su Mosquitto + Pi + backend). |
+| PIN | Libreria, parametri di derivazione e politica dei tentativi. | **Argon2id con salt** sul Pi. Misurare memoria e latenza sul Pi Zero W; proposta: [tre errori consecutivi e blocco di 60 secondi per operatore](firmware/terminal_2fa/README.md#politica-proposta-per-il-servizio-pi), con persistenza al riavvio. | **Argon2id confermato**; parametri da tarare sul Pi Zero W. |
+| Hash degli eventi, Merkle e commitment | Funzione di hash, encoding, ordine e cancellabilità GDPR. | **SHA-256** su forma canonica per foglie (`0x00 \|\| canonical(busta)`), nodi Merkle (`0x01 \|\| L \|\| R`, RFC 6962) e commitment on-chain (`0x02 \|\| nonce \|\| radice \|\| conteggio \|\| windowId`) con *crypto-shredding* del `nonce`. | **Definito** in [docs/event-schema.md](docs/event-schema.md) (§8); batcher backend da implementare. |
+| Firma delle policy | Come autentichiamo le policy inviate dal backend al Pi? | **ECDSA P-256 (`ES256`)** su JSON canonico RFC 8785, con versione crescente e `expires_at`. | **Definito** in [docs/event-schema.md](docs/event-schema.md) (§6); da implementare. |
+| Firma della transazione blockchain | Chi firma il deposito? | L'account EVM del backend (`PUBLISHER_ROLE`) firma con **ECDSA su `secp256k1`**. Il backend verifica la firma P-256 del gateway prima di includere l'evento nel lotto. | **Configurato** per Besu / Hardhat. |
+| Ciclo di vita delle chiavi | Come vengono generate, installate, protette, sostituite e revocate? | Distinguere chiave di firma gateway (`kid`), `K_pseud`, certificati TLS/CA, chiave firma policy e chiave publisher Besu. Dichiarare il limite dell'assenza di Secure Element/TPM/PUF sul Pi rispetto a copia fisica del disco. | Da completare lato Pi e CA mTLS. |
 
-**Ruolo delle curve.** ECDSA P-256 firma gli eventi del gateway. In TLS, ECDHE può concordare le chiavi di sessione e i certificati ECDSA possono autenticare i partecipanti. La cifratura del traffico usa chiavi simmetriche. Su EVM, secp256k1 firma la transazione del backend che deposita il lotto. Argon2id deriva il verificatore del PIN.
+**Ruolo delle curve ellittiche (ECC).** Il progetto usa curve ellittiche in tre contesti distinti, ciascuno con lo standard appropriato:
+1. **`P-256` (`prime256v1`)** per **ECDSA (`ES256`)** nella firma applicativa degli eventi (Pi → backend) e delle policy (backend → Pi).
+2. **`ECDHE` + certificati `ECDSA`** dentro **TLS 1.3 con mTLS** per cifratura del traffico MQTT e autenticazione reciproca gateway ↔ broker (*Perfect Forward Secrecy*).
+3. **`secp256k1`** per le transazioni EVM firmate dal backend verso `AuditAnchor` su Besu.
 
-**Prima prova di firma.** Firmare sul Pi un payload di prova con una chiave P-256, trasferire a Node payload, firma e chiave pubblica e verificare la firma. Ripetere dopo aver cambiato l'esito nel payload e attendersi un rifiuto. Concordare encoding della firma e byte del payload prima di collegare MQTT. [API crittografiche Node.js](https://nodejs.org/api/crypto.html)
+La cifratura vera e propria dei dati in transito avviene quindi sul livello **TLS 1.3 / mTLS**; le altre primitive garantiscono integrità, autenticità, non ripudio, resistenza al brute-force (`Argon2id`) e privacy/GDPR (`HMAC-SHA256`, Merkle + commitment con `nonce`).
+
+**Prima prova di firma (completata).** L'interoperabilità Python (`cryptography` + `rfc8785`) → Node.js (`node:crypto` + `canonicalize`) è stata verificata con 6 casi di prova (eventi validi, manomessi, chiave errata, firma malformata) in [tests/signature_interop/README.md](tests/signature_interop/README.md). [API crittografiche Node.js](https://nodejs.org/api/crypto.html)
 
 Per ciascun algoritmo scelto aggiungere riferimento ufficiale e libreria/versione verificata. La citazione di un algoritmo o una RFC non definisce da sola un protocollo completo.
 
@@ -290,9 +297,8 @@ non sono attacchi riprodotti dal gruppo sui due supporti.
 - **Responsabile e revisore:** da compilare.
 - **Esito della prova e limiti rimasti:** da compilare.
 
-### Esito della riunione
+### Esito della riunione e stato di avanzamento
 
-- **Partecipanti:** da compilare.
-- **Decisioni confermate:** firmware con Arduino IDE, servizio locale in Python, contratto Solidity con Hardhat e seriale USB interna in chiaro per la demo. SQLite sul Raspberry Pi al varco e MERN sul PC (MongoDB, Express, React e Node.js). Il Pi prende le decisioni di accesso usando i dati locali. Gli eventi viaggiano tramite Mosquitto con mTLS e QoS 1, con conferma applicativa dopo il salvataggio e deduplicazione per ID.
-- **Decisioni rinviate e prove necessarie:** per il badge, valutare l'eventuale personalizzazione delle chiavi e l'eventuale necessità di hardware/protocollo con autenticazione moderna. Cambio chiavi, gestione dei permessi e integrazione con la sessione del Pi non ancora eseguiti. Altri punti da compilare.
-- **Attività assegnate e prossima verifica:** da compilare.
+- **Decisioni confermate:** terminale a due fattori (badge RC522 + PIN 4 cifre + OLED) con firmware Arduino IDE ([firmware/terminal_2fa](firmware/terminal_2fa/README.md)); servizio locale in Python con SQLite sul Raspberry Pi al varco; seriale USB interna in chiaro per la demo; backend MERN sul PC (MongoDB, Express, React e Node.js) con Mosquitto (mTLS e QoS 1), conferma applicativa `acked_up_to` e deduplicazione per `(gateway_id, seq)`; firme `ECDSA P-256` su JSON canonico `RFC 8785` con `RFC 6979`; contratto Solidity `AuditAnchor` con Hardhat su rete **Hyperledger Besu permissioned** (QBFT) con commitment GDPR e prove Merkle.
+- **Già implementato nel repository:** firmware 2FA dell'Uno (`firmware/terminal_2fa`), prova di interoperabilità firma Python → Node (`tests/signature_interop`), ingestion MQTT + verifica firma + MongoDB (`backend/`), contratto `AuditAnchor` + rete Besu + test (`blockchain/`).
+- **Lavoro residuo e decisioni aperte:** servizio Python sul Raspberry Pi (seriale, Argon2id, policy offline, coda SQLite, LED GPIO, MQTT); abilitazione mTLS su Mosquitto; batcher Merkle + anchoring effettivo verso Besu; distribuzione firmata della policy e revoche; API Express e dashboard React; eventuale personalizzazione delle chiavi MIFARE Classic o cifratura lightweight sulla seriale solo se richiesta dal modello di minaccia.

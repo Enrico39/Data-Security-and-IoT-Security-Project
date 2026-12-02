@@ -2,21 +2,20 @@
 
 ## Contesto e fonti
 
-Questo repository contiene un progetto universitario congiunto di Sicurezza dei dati e IoT Security, sviluppato da tre persone. Il prototipo controlla un varco simulato con LED rosso/verde, usando badge NFC, PIN e impronta.
+Questo repository contiene un progetto universitario congiunto di Sicurezza dei dati e IoT Security, sviluppato da tre persone. Dal 26 novembre 2026 il prototipo controlla un varco simulato con LED rosso/verde usando **due fattori: badge NFC e PIN** (le prove biometriche AS608 restano in archivio).
 
 Prima di modificare il progetto, leggere `architecture_guidelines.md` e i file del componente interessato. Usare il documento come riferimento architetturale e mantenere codice e documentazione coerenti. In caso di ambiguità, distinguere le decisioni già concordate dalle proposte e dalle capacità hardware ancora da verificare.
 
-Consultare anche `docs/lessons_learned.md` per evidenze, motivazioni e prove derivate dal progetto di riferimento. La sezione delle scelte tecnologiche aperte in `architecture_guidelines.md` è da compilare con il gruppo: i candidati elencati non sono decisioni approvate. Confermare le prove hardware e registrare le decisioni prima di introdurre uno stack.
+Consultare anche `docs/lessons_learned.md` per evidenze, motivazioni e prove derivate dal progetto di riferimento, e `docs/event-schema.md` per il contratto di interfaccia tra gateway e backend. Confermare le prove hardware e registrare le decisioni prima di introdurre nuove dipendenze.
 
-Il repository è attualmente nella fase di definizione. Ricavare stack, struttura e comandi dai file presenti. Aggiungere dipendenze e componenti quando servono al lavoro richiesto.
+Ricavare stack, struttura e comandi dai file presenti nei rispettivi moduli (`firmware/`, `backend/`, `blockchain/`, `tests/`). Aggiungere dipendenze e componenti solo quando servono al lavoro richiesto.
 
 ## Confini architetturali
 
-- Arduino Uno gestisce lettore NFC, tastierino, sensore d'impronta, mini display, rotella e tasto OK.
-- Per l'integrazione concordata il 18 novembre 2026, BACK ed ENCODER_PUSH del display restano scollegati: rotella per navigare, CONFIRM per confermare, `*` del tastierino per indietro/annullamento. Mappa proposta e limiti elettrici in `docs/hardware/terminal_integration.md`; non riusare i pin degli sketch isolati senza adattare il firmware. D0/D1 sono riservati alla seriale USB verso il Pi.
-- Raspberry Pi Zero W (Pi 1) esegue il servizio locale in Python, verifica le credenziali, applica le policy locali, comanda il LED tramite GPIO e firma gli eventi.
-- Il PC ospita Mosquitto e lo stack MERN. Il backend verifica e conserva gli eventi e pubblica gli hash dei lotti.
-- Il contratto Solidity, sviluppato con Hardhat, registra gli hash dei lotti tramite un account autorizzato. La decisione di accesso rimane locale al Pi 1.
+- Arduino Uno gestisce lettore NFC (RC522), tastierino 3×4 (con 74HC595) e mini display OLED, con il firmware in `firmware/terminal_2fa/` e il cablaggio in `docs/hardware/current_wiring.md`. D0/D1 sono riservati alla seriale USB verso il Pi. La precedente mappa del 18 novembre (`docs/hardware/terminal_integration.md`, con AS608, rotella e tasto CONFIRM) resta come riferimento d'archivio; non riusare i pin degli sketch isolati senza adattare il firmware.
+- Raspberry Pi Zero W (Pi 1) esegue il servizio locale in Python, verifica le credenziali (Argon2id per il PIN), applica le policy locali (SQLite), comanda il LED tramite GPIO e firma gli eventi (ECDSA P-256 su JSON canonico RFC 8785).
+- Il PC ospita Mosquitto, MongoDB e lo stack MERN (`backend/`). Il backend verifica e conserva gli eventi, pubblica le conferme `acked_up_to` e ancora i commitment dei lotti.
+- Il contratto Solidity `AuditAnchor` (`blockchain/`), sviluppato con Hardhat su rete Hyperledger Besu permissioned, registra i commitment dei lotti, lo stato di cancellazione GDPR e gli accessi con finalità dichiarata tramite un account autorizzato. La decisione di accesso rimane locale al Pi 1.
 - Il LED verde rappresenta una finestra di accesso autorizzata di cinque secondi. Gli eventi devono descrivere la simulazione, senza dichiarare un ingresso fisico osservato.
 
 ## Hardware e verifiche aperte
