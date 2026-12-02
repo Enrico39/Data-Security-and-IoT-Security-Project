@@ -13,7 +13,7 @@ char session[17], pinDigits[5], frame[32];
 byte count, used;
 bool discardFrame, readerReady, armed;
 char candidate;
-unsigned long started, changed, resultAt;
+unsigned long started, changed, resultAt, lastReadyAt, resultWaitAt;
 
 char scanKey() {
   char found = 0;
@@ -41,6 +41,12 @@ void clearPin() {
   count = 0;
 }
 
+void clearUid() {
+  volatile byte* data = reader.uid.uidByte;
+  for (byte i = 0; i < sizeof(reader.uid.uidByte); ++i) data[i] = 0;
+  reader.uid.size = 0;
+}
+
 void emitMessage(const __FlashStringHelper* verb) {
   Serial.print(verb);
   Serial.print(' ');
@@ -49,6 +55,7 @@ void emitMessage(const __FlashStringHelper* verb) {
 
 void finish(const char* message) {
   clearPin();
+  clearUid();
   session[0] = 0;
   phase = Result;
   resultAt = millis();
@@ -94,7 +101,9 @@ void receiveFrame() {
 void pollSerial() {
   for (byte budget = 32; budget && Serial.available(); --budget) {
     char c = Serial.read();
-    if (c == '\n') {
+    if (c == '\r') {
+      continue;
+    } else if (c == '\n') {
       frame[used] = 0;
       if (!discardFrame) receiveFrame();
       used = 0;
@@ -133,6 +142,7 @@ void pollBadge() {
     Serial.print(reader.uid.uidByte[i], HEX);
   }
   Serial.println();
+  clearUid();
   screen("ATTENDI");
 }
 
@@ -150,6 +160,7 @@ void pollKeypad() {
   if (key == '#') {
     if (count != 4) return;
     phase = WaitingResult;
+    resultWaitAt = millis();
     Serial.print(F("PIN "));
     Serial.print(session);
     Serial.print(' ');
@@ -187,12 +198,17 @@ void setup() {
   setLine(0, "TERMINALE 2FA");
   screen(readerReady ? "ATTESA PI" : "ERRORE SPI");
   Serial.println(readerReady ? F("READY") : F("ERROR RFID"));
+  lastReadyAt = millis();
 }
 
 void loop() {
   pollDisplay();
-  if ((phase == WaitingPin || phase == Entering || phase == WaitingResult)
-      && millis() - started >= 30000UL) {
+  if (phase == Offline && readerReady && millis() - lastReadyAt >= 2000UL) {
+    Serial.println(F("READY"));
+    lastReadyAt = millis();
+  }
+  if (((phase == WaitingPin || phase == Entering) && millis() - started >= 30000UL)
+      || (phase == WaitingResult && millis() - resultWaitAt >= 6000UL)) {
     emitMessage(F("TIMEOUT"));
     finish("TEMPO SCADUTO");
   }
@@ -200,6 +216,7 @@ void loop() {
     phase = Offline;
     screen("ATTESA PI");
     Serial.println(F("READY"));
+    lastReadyAt = millis();
   }
   pollSerial();
   if (phase == Badge) pollBadge();

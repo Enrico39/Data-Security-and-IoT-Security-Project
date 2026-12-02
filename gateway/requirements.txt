@@ -1,0 +1,4 @@
+# Su Raspberry Pi Zero W (armv6l) installare prima via apt:
+#   sudo apt install -y python3-serial python3-cryptography python3-argon2 python3-paho-mqtt python3-gpiozero python3-venv
+# Poi creare il venv con --system-site-packages e installare:
+rfc8785==0.1.4

@@ -1,0 +1,55 @@
+# Gateway locale Raspberry Pi Zero W
+
+Servizio Python del controllore al varco (Pi 1). Comunica via USB seriale con l'Arduino Uno ([`firmware/terminal_2fa`](../firmware/terminal_2fa/README.md)), verifica credenziali e policy locali in SQLite, comanda il LED rosso/verde su GPIO, firma gli eventi in formato [`docs/event-schema.md`](../docs/event-schema.md) e li sincronizza via MQTT verso il backend.
+
+## Caratteristiche di sicurezza implementate
+
+- **PIN con Argon2id** (`19 MiB`, `t=2`, `p=1` — minimo OWASP, misurato ~2,0 s reali su Pi Zero W `armv6l`) + backoff progressivo sui tentativi errati (3 errori → 60 s, 6 → 5 min, 9+ → 15 min) persistito in SQLite.
+- **Pseudonimizzazione a chiave:** `subject = hex(HMAC-SHA256(K_pseud, UID_MAIUSCOLO))`. Nessun PIN o UID viene mai scritto nei log o negli eventi.
+- **Firma alla fonte:** `ECDSA P-256` (`ES256`) con `SHA-256` e canonicalizzazione `RFC 8785`, codifica DER + base64 (`cryptography` + `rfc8785`). Misurato ~200 ms su Pi Zero W.
+- **Coda offline persistente:** `seq` strettamente crescente salvato in SQLite (`WAL` + `synchronous=FULL`), ritrasmissione ordinata su MQTT `QoS 1` e pulizia solo dopo `acked_up_to` dal backend.
+- **Segreti fuori da Git:** `secrets/gateway.key`, `secrets/k_pseud.bin` (permessi `0600`), `data/gateway.db` e `.env` sono esclusi da `.gitignore`.
+
+## Installazione sul Raspberry Pi Zero W (`armv6l`)
+
+```bash
+sudo apt update
+sudo apt install -y python3-serial python3-cryptography python3-argon2 python3-paho-mqtt python3-gpiozero python3-venv
+
+cd gateway
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env
+chmod 600 .env
+```
+
+## Provisioning e preparazione dei 3 scenari demo
+
+```bash
+# 1. Inizializza chiavi (secrets/), chiave pubblica (data/public_key.pem) e policy
+.venv/bin/python provision.py init
+
+# 2. Registra un operatore fittizio (sostituire <UID_HEX> con il badge di banco)
+.venv/bin/python provision.py add-operator --id op-01 --uid <UID_HEX> --pin 1234 --role technician
+
+# Scenario 1 (in turno, 00:00-23:59):
+.venv/bin/python provision.py set-shift --role technician --from 00:00 --to 23:59
+
+# Scenario 2 (fuori turno):
+.venv/bin/python provision.py set-shift --role technician --closed
+
+# Controllo coda locale degli eventi firmati:
+.venv/bin/python provision.py queue
+```
+
+## Avvio del servizio
+
+```bash
+.venv/bin/python main.py
+```
+
+## Test automatici (senza hardware)
+
+```bash
+python3 -m unittest discover -s tests -v
+```
