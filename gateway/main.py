@@ -82,11 +82,13 @@ def main() -> int:
     controller.emit_system_event("GATEWAY_STARTED")
 
     ser: serial.Serial | None = None
+    rx_buf = bytearray()
     try:
         while running:
             if ser is None:
                 try:
                     ser = serial.Serial(cfg.serial_port, cfg.serial_baud, timeout=0.5)
+                    rx_buf.clear()
                     log.info("Seriale aperta su %s (%d baud)", cfg.serial_port, cfg.serial_baud)
                 except serial.SerialException as exc:
                     log.warning("In attesa della seriale %s (%s)...", cfg.serial_port, exc)
@@ -102,12 +104,20 @@ def main() -> int:
                 except Exception:
                     pass
                 ser = None
+                rx_buf.clear()
                 time.sleep(1.0)
                 continue
 
             if not raw:
                 continue
-            line = raw.decode("ascii", errors="ignore").strip()
+            rx_buf.extend(raw)
+            if not rx_buf.endswith(b"\n"):
+                # Riga ancora parziale (timeout di lettura a metà trasmissione): attende il '\n'.
+                if len(rx_buf) > 128:
+                    rx_buf.clear()
+                continue
+            line = rx_buf.decode("ascii", errors="ignore").strip()
+            rx_buf.clear()
             if not line:
                 continue
 
