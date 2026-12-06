@@ -257,6 +257,8 @@ coverage.json
 
 # Local secrets and credentials (including encrypted private keys)
 *.key
+# Eccezione mirata per i file Apple Keynote della presentazione in docs/
+!docs/presentazione*.key
 *.sk
 *.p12
 *.pfx
