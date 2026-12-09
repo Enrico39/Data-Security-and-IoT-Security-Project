@@ -165,6 +165,12 @@ export class MongoEventStore {
     return res.modifiedCount;
   }
 
+  /** Ultimo progressivo confermato al gateway (0 se nessuno). */
+  async ackedUpTo(gatewayId) {
+    const state = await this.state.findOne({ gateway_id: gatewayId }, { projection: { acked_up_to: 1 } });
+    return state?.acked_up_to ?? 0;
+  }
+
   /** Evento archiviato, o null. */
   async findEvent(gatewayId, seq) {
     const d = await this.events.findOne({ gateway_id: gatewayId, seq });

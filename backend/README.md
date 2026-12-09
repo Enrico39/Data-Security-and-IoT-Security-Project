@@ -42,7 +42,7 @@ backend/
 3. `gateway_id` dell'evento uguale a quello del topic, indipendentemente dall'ACL del broker;
 4. firma: algoritmo `ES256`, chiave nota e appartenente al gateway dichiarato, firma valida sulla forma canonica;
 5. istante non successivo all'orologio del backend di oltre 2 minuti; gli eventi passati sono ammessi perché possono provenire dalla coda offline;
-6. archiviazione: un evento già presente con lo stesso contenuto è un duplicato e viene riconfermato; lo stesso `(gateway_id, seq)` con contenuto diverso è un conflitto, registrato come errore;
+6. archiviazione: un evento già presente con lo stesso contenuto è un duplicato e viene riconfermato; lo stesso `(gateway_id, seq)` con contenuto diverso è un conflitto, registrato come errore. Un evento con `seq` già confermato che non è più nel database è stato cancellato alla scadenza della conservazione: una nuova copia è un **replay** e viene rifiutata, ripetendo la conferma al gateway;
 7. calcolo di `acked_up_to`, il numero progressivo fino al quale non mancano eventi, pubblicato come messaggio retained su `ac/v1/<gateway_id>/ack`, e segnalazione dei buchi nella sequenza.
 
 I messaggi sono elaborati uno alla volta nell'ordine di arrivo. La sessione MQTT del backend è persistente: con il backend spento il broker conserva i messaggi QoS 1 e li consegna alla riconnessione. I log sono righe JSON con identificativi tecnici ed esiti, senza lo pseudonimo dell'operatore.
@@ -217,6 +217,10 @@ rm -f infra/besu/genesis.json infra/besu/node.key infra/besu/permissions_config.
 sed -i '/^# Rete Besu locale/d; /^BESU_/d; /^ANCHOR_ADDRESS=/d' .env
 bash scripts/setup-besu.sh
 ```
+
+## Collegamento del Raspberry Pi
+
+Per collegare il gateway reale (`gw-01`) al backend e alla blockchain su un qualsiasi PC del gruppo, la procedura completa è in [`docs/guida-integrazione-gateway.md`](../docs/guida-integrazione-gateway.md): registrazione della chiave pubblica e dell'utente MQTT del Pi, tunnel SSH e prova dall'accesso alla verifica on-chain.
 
 ## Chiavi dei gateway
 

@@ -72,6 +72,19 @@ describe('ingestMessage', () => {
     assert.equal(second.gap, undefined);
   });
 
+  it('rifiuta il replay di un evento confermato e poi cancellato alla scadenza', async () => {
+    const message = toMessage(signed({ seq: 1 }));
+    await ingestMessage(message, deps);
+    await ingestMessage(toMessage(signed({ seq: 2 })), deps);
+    deps.store.events.delete('gw-a:1'); // cancellazione a scadenza (retention.js)
+
+    const replay = await ingestMessage(message, deps);
+    assert.equal(replay.status, 'rejected');
+    assert.match(replay.reason, /replay/);
+    assert.equal(replay.ackedUpTo, 2); // la conferma viene ripetuta
+    assert.equal(deps.store.events.size, 1);
+  });
+
   it('conferma 0 finché manca il primo evento', async () => {
     const result = await ingestMessage(toMessage(signed({ seq: 2 })), deps);
     assert.equal(result.ackedUpTo, 0);
