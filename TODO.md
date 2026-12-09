@@ -43,9 +43,9 @@ Stato aggiornato al **9 dicembre 2026**.
 
 *(Le scelte di dettaglio e i tempi di questa sezione restano flessibili in base al lavoro di Raffaele su `backend/` e `blockchain/`.)*
 
-- [ ] **Batcher Merkle e ancoraggio automatico verso `AuditAnchor`:** raggruppare gli eventi verificati in MongoDB per finestre temporali, costruire l'albero di Merkle (`0x00`/`0x01`, `RFC 6962`), calcolare il commitment con `nonce` casuale (`0x02`) e inviare `anchorBatch` su Besu; integrare la prova di inclusione per singolo evento e, se previsto nella demo, `eraseBatch` e `notifyAccess`.
-- [ ] **Anagrafica operatori separata (lato backend):** collezione distinta dal registro eventi (in ottica GDPR) per associare `subject` (pseudonimo) a un operatore fittizio, ruolo e stato attivo, lasciando il PIN (`Argon2id`) solo sul Pi.
-- [ ] **API Express + Dashboard React minima:** vista per mostrare in demo gli eventi verificati, lo stato di ancoraggio on-chain, la verifica della prova di inclusione ed eventualmente cambio turno/revoca.
+- [x] **Batcher Merkle e ancoraggio automatico verso `AuditAnchor`:** implementato in `backend/src/anchor/` (`anchorer.js`, `merkle.js`, `proof.js`, `retention.js`, `registry.js`) e collaudato su hardware reale il 9 dicembre 2026 con `npm run prove --tamper`.
+- [x] **API Express + Dashboard React minima (`backend/src/api.js`, `frontend/`):** console auditor pseudonimizzata con autenticazione Bearer (`API_AUDITOR_TOKEN`), viste Eventi (con esito fattori `badge`/`pin`), Lotti Besu (senza `nonce`), verifica prova Merkle on-chain e gestione allarmi `PIN_FAILURE_BURST` (86 test backend, 0 vulnerabilità backend e frontend).
+- [ ] **Anagrafica operatori separata (lato backend, facoltativa):** collezione distinta dal registro eventi e separata dalla console auditor (in ottica GDPR) per associare `subject` a un operatore fittizio, gestibile solo dal ruolo Responsabile Biosicurezza una volta attiva la distribuzione policy via MQTT.
 
 **Perché serve:** rende visibile e verificabile tutta la parte di **Sicurezza dei Dati** (audit immutabile, Merkle proof, conformità GDPR e controllo accessi centralizzato) durante la presentazione ai docenti.
 
