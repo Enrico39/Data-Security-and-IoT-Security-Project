@@ -313,6 +313,104 @@ export class MongoEventStore {
     const res = await this.alerts.deleteMany({ last_received_at: { $lt: cutoff } });
     return res.deletedCount;
   }
+
+  /**
+   * Elenca gli eventi più recenti con filtri facoltativi.
+   * @param {{ limit?: number, gatewayId?: string, type?: string }} [opts]
+   */
+  async listEvents({ limit = 50, gatewayId, type } = {}) {
+    const filter = {};
+    if (gatewayId) filter.gateway_id = gatewayId;
+    if (type) filter['envelope.event.type'] = type;
+    const docs = await this.events
+      .find(filter, { projection: { _id: 0 } })
+      .sort({ received_at: -1, seq: -1 })
+      .limit(limit)
+      .toArray();
+    return docs.map((d) => ({
+      gatewayId: d.gateway_id,
+      seq: d.seq,
+      envelope: d.envelope,
+      receivedAt: d.received_at,
+      batchId: d.batch_id ?? null,
+      anchoredAt: d.anchored_at ?? null,
+    }));
+  }
+
+  /** Elenca lo stato di conferma di tutti i gateway noti. */
+  async listGateways() {
+    const docs = await this.state
+      .find({}, { projection: { _id: 0 } })
+      .sort({ gateway_id: 1 })
+      .toArray();
+    return docs.map((d) => ({
+      gatewayId: d.gateway_id,
+      ackedUpTo: d.acked_up_to,
+      updatedAt: d.updated_at ?? null,
+    }));
+  }
+
+  /**
+   * Elenca i lotti più recenti senza mai includere il nonce.
+   * @param {{ limit?: number, onlyWithEvents?: boolean }} [opts]
+   */
+  async listBatches({ limit = 50, onlyWithEvents = false } = {}) {
+    const filter = onlyWithEvents ? { event_count: { $gt: 0 } } : {};
+    const docs = await this.batches
+      .find(filter, { projection: { _id: 0, nonce: 0 } })
+      .sort({ batch_id: -1 })
+      .limit(limit)
+      .toArray();
+    return docs.map((d) => fromBatchDoc(d));
+  }
+
+  /**
+   * Elenca gli allarmi più recenti filtrati per stato.
+   * @param {{ status?: 'open'|'closed'|'all', limit?: number }} [opts]
+   */
+  async listAlerts({ status = 'all', limit = 50 } = {}) {
+    const filter = status === 'all' ? {} : { status };
+    const docs = await this.alerts
+      .find(filter, { projection: { _id: 0 } })
+      .sort({ updated_at: -1 })
+      .limit(limit)
+      .toArray();
+    return docs.map((d) => fromAlertDoc(d));
+  }
+
+  /**
+   * Chiude un allarme aperto e restituisce il record aggiornato, o null se assente.
+   * @param {string} alertId
+   * @param {Date} [closedAt]
+   */
+  async closeAlert(alertId, closedAt = new Date()) {
+    const doc = await this.alerts.findOneAndUpdate(
+      { alert_id: alertId },
+      { $set: { status: 'closed', updated_at: closedAt, closed_at: closedAt } },
+      { returnDocument: 'after', projection: { _id: 0 } },
+    );
+    return doc ? fromAlertDoc(doc) : null;
+  }
+
+  /** Riepilogo numerico delle collezioni per la dashboard. */
+  async getStats() {
+    const [events, gateways, totalBatches, withEventsBatches, anchoredBatches, erasedBatches, totalAlerts, openAlerts] = await Promise.all([
+      this.events.countDocuments(),
+      this.state.countDocuments(),
+      this.batches.countDocuments(),
+      this.batches.countDocuments({ event_count: { $gt: 0 } }),
+      this.batches.countDocuments({ status: 'anchored' }),
+      this.batches.countDocuments({ status: 'erased' }),
+      this.alerts.countDocuments(),
+      this.alerts.countDocuments({ status: 'open' }),
+    ]);
+    return {
+      events,
+      gateways,
+      batches: { total: totalBatches, withEvents: withEventsBatches, anchored: anchoredBatches, erased: erasedBatches },
+      alerts: { total: totalAlerts, open: openAlerts },
+    };
+  }
 }
 
 /**
@@ -356,5 +454,6 @@ function fromAlertDoc(d) {
     createdAt: d.created_at,
     updatedAt: d.updated_at,
     lastReceivedAt: d.last_received_at,
+    closedAt: d.closed_at ?? null,
   };
 }

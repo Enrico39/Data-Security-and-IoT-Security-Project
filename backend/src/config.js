@@ -96,6 +96,22 @@ export function loadConfig(env) {
   };
   if (pinAlert.threshold < 2) throw new Error('ALERT_PIN_FAILURES deve essere almeno 2');
 
+  // API HTTP Express per la dashboard dell'auditor: si attiva solo se in .env
+  // è presente API_AUDITOR_TOKEN (almeno 16 caratteri) e ascolta solo su localhost.
+  let api = null;
+  if (env.API_AUDITOR_TOKEN !== undefined && env.API_AUDITOR_TOKEN !== '') {
+    if (env.API_AUDITOR_TOKEN.length < 16) {
+      throw new Error('API_AUDITOR_TOKEN deve contenere almeno 16 caratteri');
+    }
+    const port = positiveInteger(env, 'API_PORT', 3001);
+    if (port > 65535) throw new Error('API_PORT deve essere compreso fra 1 e 65535');
+    api = {
+      host: '127.0.0.1',
+      port,
+      auditorToken: env.API_AUDITOR_TOKEN,
+    };
+  }
+
   return {
     mongo: { uri, dbName: env.MONGO_APP_DB },
     mqtt: {
@@ -109,6 +125,7 @@ export function loadConfig(env) {
     anchor,
     retentionMs,
     pinAlert,
+    api,
   };
 }
 

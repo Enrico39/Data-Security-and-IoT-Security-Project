@@ -236,4 +236,67 @@ export class MemoryEventStore {
     }
     return deleted;
   }
+
+  /** Elenca gli eventi più recenti con filtri facoltativi. */
+  async listEvents({ limit = 50, gatewayId, type } = {}) {
+    return [...this.events.values()]
+      .filter((e) => (!gatewayId || e.gatewayId === gatewayId) && (!type || e.envelope.event.type === type))
+      .sort((a, b) => (b.receivedAt - a.receivedAt) || (b.seq - a.seq))
+      .slice(0, limit)
+      .map((e) => structuredClone(e));
+  }
+
+  /** Elenca lo stato di conferma di tutti i gateway noti. */
+  async listGateways() {
+    return [...this.contiguous.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([gatewayId, ackedUpTo]) => ({ gatewayId, ackedUpTo, updatedAt: null }));
+  }
+
+  /** Elenca i lotti più recenti senza includere il nonce. */
+  async listBatches({ limit = 50, onlyWithEvents = false } = {}) {
+    return [...this.batches.values()]
+      .filter((b) => !onlyWithEvents || (b.eventCount ?? 0) > 0)
+      .sort((a, b) => b.batchId - a.batchId)
+      .slice(0, limit)
+      .map((b) => ({ ...structuredClone(b), nonce: null }));
+  }
+
+  /** Elenca gli allarmi filtrati per stato. */
+  async listAlerts({ status = 'all', limit = 50 } = {}) {
+    return [...this.alerts.values()]
+      .filter((a) => status === 'all' || a.status === status)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, limit)
+      .map((a) => structuredClone(a));
+  }
+
+  /** Chiude un allarme aperto e restituisce il record aggiornato, o null se assente. */
+  async closeAlert(alertId, closedAt = new Date()) {
+    const existing = this.alerts.get(alertId);
+    if (!existing) return null;
+    const updated = { ...structuredClone(existing), status: 'closed', updatedAt: closedAt, closedAt };
+    this.alerts.set(alertId, updated);
+    return structuredClone(updated);
+  }
+
+  /** Riepilogo numerico delle collezioni. */
+  async getStats() {
+    const batches = [...this.batches.values()];
+    const alerts = [...this.alerts.values()];
+    return {
+      events: this.events.size,
+      gateways: this.contiguous.size,
+      batches: {
+        total: batches.length,
+        withEvents: batches.filter((b) => (b.eventCount ?? 0) > 0).length,
+        anchored: batches.filter((b) => b.status === 'anchored').length,
+        erased: batches.filter((b) => b.status === 'erased').length,
+      },
+      alerts: {
+        total: alerts.length,
+        open: alerts.filter((a) => a.status === 'open').length,
+      },
+    };
+  }
 }

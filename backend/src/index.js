@@ -23,6 +23,7 @@
 import mqtt from 'mqtt';
 
 import { PinFailureDetector } from './alerts.js';
+import { createApiApp } from './api.js';
 import { BatchAnchorer } from './anchor/anchorer.js';
 import { BesuAnchorRegistry } from './anchor/registry.js';
 import { RetentionManager } from './anchor/retention.js';
@@ -85,13 +86,16 @@ async function main() {
   // due attività non lavorano mai contemporaneamente.
   let anchorTimer = null;
   let anchorRun = Promise.resolve();
+  let registry = null;
+  let windowMs = null;
   if (config.anchor) {
-    const registry = new BesuAnchorRegistry(config.anchor);
+    registry = new BesuAnchorRegistry(config.anchor);
     if (!(await registry.isPublisher())) {
       throw new Error(`l'account ${registry.publisherAddress} non ha PUBLISHER_ROLE sul contratto ${config.anchor.address}`);
     }
     const anchorer = new BatchAnchorer({ store, registry, log });
     const windowSeconds = await anchorer.init();
+    windowMs = anchorer.windowMs;
     log('info', 'ancoraggio attivo', {
       contract: config.anchor.address,
       publisher: registry.publisherAddress,
@@ -177,10 +181,33 @@ async function main() {
 
   client.on('error', (err) => log('error', 'errore MQTT', { error: err.message }));
 
+  let httpServer = null;
+  if (config.api) {
+    const app = createApiApp({
+      store,
+      auditorToken: config.api.auditorToken,
+      registry,
+      windowMs,
+      contractAddress: config.anchor?.address ?? null,
+      log,
+    });
+    await new Promise((resolve, reject) => {
+      const server = app.listen(config.api.port, config.api.host, () => {
+        httpServer = server;
+        resolve();
+      });
+      server.on('error', reject);
+    });
+    log('info', 'API HTTP auditor attiva', { url: `http://${config.api.host}:${config.api.port}` });
+  } else {
+    log('warn', 'API HTTP disattivata: API_AUDITOR_TOKEN assente in .env');
+  }
+
   /** Chiude le connessioni in modo ordinato. */
   const shutdown = async () => {
     log('info', 'arresto in corso');
     clearInterval(anchorTimer);
+    if (httpServer) await new Promise((resolve) => httpServer.close(resolve));
     await anchorRun;
     await queue;
     await client.endAsync();
