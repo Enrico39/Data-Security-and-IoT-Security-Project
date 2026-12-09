@@ -7,6 +7,7 @@ import logging
 import ssl
 import threading
 from pathlib import Path
+from typing import Any, Callable
 
 from db import GatewayStore
 
@@ -29,6 +30,7 @@ class MqttSync:
         ca_cert: Path | None = None,
         client_cert: Path | None = None,
         client_key: Path | None = None,
+        on_policy_message: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self._store = store
         self._gateway_id = gateway_id
@@ -37,6 +39,8 @@ class MqttSync:
         self._flush_lock = threading.Lock()
         self._events_topic = f"ac/v1/{gateway_id}/events"
         self._ack_topic = f"ac/v1/{gateway_id}/ack"
+        self._policy_topic = f"ac/v1/{gateway_id}/policy"
+        self._on_policy_message = on_policy_message
         self._client = None
 
         if not enabled:
@@ -94,6 +98,9 @@ class MqttSync:
             self._connected = True
             log.info("Connesso al broker MQTT %s:%d", self._host, self._port)
             client.subscribe(self._ack_topic, qos=1)
+            if self._on_policy_message is not None:
+                client.subscribe(self._policy_topic, qos=1)
+                log.info("Iscritto al topic policy %s", self._policy_topic)
             self.flush_queue()
         else:
             self._connected = False
@@ -104,16 +111,23 @@ class MqttSync:
         log.warning("Disconnesso dal broker MQTT (%s): eventi in coda locale", reason_code)
 
     def _on_message(self, client, userdata, msg) -> None:
-        if msg.topic != self._ack_topic:
+        if msg.topic == self._ack_topic:
+            try:
+                payload = json.loads(msg.payload.decode("utf-8"))
+                acked_up_to = payload.get("acked_up_to")
+                if isinstance(acked_up_to, int) and acked_up_to >= 0:
+                    removed = self._store.mark_acked_up_to(acked_up_to)
+                    log.info("Conferma backend acked_up_to=%d (rimossi %d dalla coda)", acked_up_to, removed)
+            except Exception as exc:
+                log.warning("Messaggio ack malformato: %s", exc)
             return
-        try:
-            payload = json.loads(msg.payload.decode("utf-8"))
-            acked_up_to = payload.get("acked_up_to")
-            if isinstance(acked_up_to, int) and acked_up_to >= 0:
-                removed = self._store.mark_acked_up_to(acked_up_to)
-                log.info("Conferma backend acked_up_to=%d (rimossi %d dalla coda)", acked_up_to, removed)
-        except Exception as exc:
-            log.warning("Messaggio ack malformato: %s", exc)
+
+        if msg.topic == self._policy_topic and self._on_policy_message is not None:
+            try:
+                envelope = json.loads(msg.payload.decode("utf-8"))
+                self._on_policy_message(envelope)
+            except Exception as exc:
+                log.warning("Messaggio policy malformato: %s", exc)
 
     def flush_queue(self) -> None:
         """Pubblica in ordine di seq tutti gli eventi ancora in coda."""

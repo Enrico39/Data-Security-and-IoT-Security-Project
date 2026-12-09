@@ -30,10 +30,10 @@ Stato aggiornato al **9 dicembre 2026**.
 
 ---
 
-## 3. Distribuzione firmata della policy e revoche da remoto (Priorità media — condivisa)
+## 3. Distribuzione firmata della policy e revoche da remoto (Completata il 9 dicembre 2026)
 
-- [ ] **Lato gateway (`gateway/mqtt_client.py` + `controller.py`):** sottoscrivere `ac/v1/<gateway_id>/policy`, verificare la firma `ECDSA P-256` del backend sulla forma canonica `RFC 8785`, controllare che `version` sia strettamente maggiore di quella installata e che `expires_at` sia nel futuro, salvare in SQLite ed emettere `POLICY_APPLIED`.
-- [ ] **Lato backend (da coordinare con Raffaele):** pubblicazione della policy firmata (retained su `ac/v1/<gateway_id>/policy`) in caso di cambio turno o revoca di un operatore.
+- [x] **Lato gateway (`gateway/crypto_utils.py`, `policy.py`, `controller.py`, `mqtt_client.py`):** sottoscrizione automatica a `ac/v1/<gateway_id>/policy`, verifica firma `ECDSA P-256` (`ES256`) su JSON canonico `RFC 8785`, controlli anti-rollback (`version > current`) e scadenza (`expires_at > now`), salvataggio in SQLite ed emissione di `POLICY_APPLIED`.
+- [x] **Lato backend (`backend/scripts/setup-policy-key.sh`, `src/policy-signer.js`, `scripts/publish-policy.js`):** chiave dedicata `ECDSA P-256` (esclusa da Git in `backend/infra/policy/`), firma e pubblicazione retained QoS 1 su `ac/v1/<gateway_id>/policy` via `npm run publish-policy -- <gateway_id> <policy.json>` (anche su TLS 1.3 mTLS).
 
 **Perché serve:** permette di applicare revoche e cambi turno dal PC/dashboard senza intervenire manualmente con `provision.py` sul Raspberry Pi, dimostrando anche il funzionamento della finestra di mancata conoscenza delle revoche in modalità offline.
 

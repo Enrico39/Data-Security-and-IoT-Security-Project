@@ -49,6 +49,7 @@ class GatewayConfig:
     mqtt_ca_cert: Path | None = None
     mqtt_client_cert: Path | None = None
     mqtt_client_key: Path | None = None
+    policy_public_key: Path | None = None
 
 
 def load_config(env_file: Path | None = None) -> GatewayConfig:
@@ -83,6 +84,7 @@ def load_config(env_file: Path | None = None) -> GatewayConfig:
     mqtt_ca_cert = _opt_path("MQTT_CA_CERT")
     mqtt_client_cert = _opt_path("MQTT_CLIENT_CERT")
     mqtt_client_key = _opt_path("MQTT_CLIENT_KEY")
+    policy_public_key = _opt_path("POLICY_PUBLIC_KEY")
 
     if mqtt_enabled and mqtt_tls_enabled:
         if not (mqtt_ca_cert and mqtt_client_cert and mqtt_client_key):
@@ -116,4 +118,5 @@ def load_config(env_file: Path | None = None) -> GatewayConfig:
         mqtt_ca_cert=mqtt_ca_cert,
         mqtt_client_cert=mqtt_client_cert,
         mqtt_client_key=mqtt_client_key,
+        policy_public_key=policy_public_key,
     )

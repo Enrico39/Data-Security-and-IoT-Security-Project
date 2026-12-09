@@ -12,7 +12,8 @@
     "test": "node --test test/*.test.js",
     "test:mongo": "node --env-file=.env --test test-mongo/*.test.js",
     "replay": "node --env-file=.env scripts/replay-vectors.js",
-    "prove": "node --env-file=.env scripts/prove-event.js"
+    "prove": "node --env-file=.env scripts/prove-event.js",
+    "publish-policy": "node --env-file=.env scripts/publish-policy.js"
   },
   "dependencies": {
     "canonicalize": "5.1.0",

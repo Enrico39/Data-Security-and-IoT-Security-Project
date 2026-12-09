@@ -53,6 +53,33 @@ def is_policy_expired(policy: dict[str, Any], now_utc: datetime) -> bool:
     return now_utc >= expires_at
 
 
+def validate_policy_update(
+    policy: dict[str, Any],
+    current_version: int,
+    now_utc: datetime,
+) -> tuple[bool, str]:
+    """Controlla struttura, anti-rollback (version) e scadenza (expires_at > now)."""
+    if not isinstance(policy, dict):
+        return False, "policy non è un oggetto JSON"
+    version = policy.get("version")
+    if not isinstance(version, int) or isinstance(version, bool) or version <= current_version:
+        return False, f"versione non crescente (ricevuta={version}, attuale={current_version})"
+    expires_raw = policy.get("expires_at")
+    if not isinstance(expires_raw, str) or not expires_raw:
+        return False, "manca expires_at"
+    try:
+        expires_at = _parse_iso_utc(expires_raw)
+    except ValueError:
+        return False, "expires_at non è un timestamp ISO 8601 valido"
+    if now_utc >= expires_at:
+        return False, "policy già scaduta"
+    if not isinstance(policy.get("subjects"), dict):
+        return False, "campo subjects mancante o non valido"
+    if not isinstance(policy.get("rules"), list):
+        return False, "campo rules mancante o non valido"
+    return True, "ok"
+
+
 def check_subject_status(policy: dict[str, Any], subject: str, now_utc: datetime) -> PolicyDecision:
     """Controllo preliminare dopo BADGE_OK: scadenza policy e revoca."""
     if is_policy_expired(policy, now_utc):

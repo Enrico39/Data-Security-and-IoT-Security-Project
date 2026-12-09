@@ -215,6 +215,59 @@ class GatewayControllerTests(unittest.TestCase):
         self.assertIsNone(self.ctrl.handle_line(f"TIMEOUT {sid2}"))
         self.assertEqual(self._last_event()["reason"], "TIMEOUT")
 
+    def test_remote_signed_policy_apply_and_rejections(self) -> None:
+        import base64
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from crypto_utils import canonical_bytes
+
+        policy_key = ec.generate_private_key(ec.SECP256R1())
+        policy_pub = policy_key.public_key()
+
+        def sign_pol(pol: dict) -> dict:
+            der = policy_key.sign(canonical_bytes(pol), ec.ECDSA(hashes.SHA256()))
+            return {
+                "policy": pol,
+                "sig": {"alg": "ES256", "kid": "policy-2026-01", "value": base64.b64encode(der).decode("ascii")},
+            }
+
+        now = self.clock.now
+        valid_pol = {
+            "version": 5,
+            "issued_at": format_ts_utc(now),
+            "expires_at": format_ts_utc(now + timedelta(hours=12)),
+            "subjects": {self.demo_subject: {"role": "technician", "active": False}},
+            "rules": [],
+        }
+
+        # 1. Firma manomessa -> rifiutata
+        bad_env = sign_pol(valid_pol)
+        bad_env["policy"] = dict(valid_pol, version=6)
+        ok, _ = self.ctrl.apply_remote_policy(bad_env, policy_pub)
+        self.assertFalse(ok)
+        self.assertEqual(self.store.get_policy().version, 1)
+
+        # 2. Policy già scaduta -> rifiutata
+        expired_pol = dict(valid_pol, version=4, expires_at=format_ts_utc(now - timedelta(minutes=1)))
+        ok, _ = self.ctrl.apply_remote_policy(sign_pol(expired_pol), policy_pub)
+        self.assertFalse(ok)
+
+        # 3. Policy valida (revoca operatore) -> applicata ed emette POLICY_APPLIED
+        ok, _ = self.ctrl.apply_remote_policy(sign_pol(valid_pol), policy_pub)
+        self.assertTrue(ok)
+        self.assertEqual(self.store.get_policy().version, 5)
+        self.assertEqual(self._last_event()["type"], "POLICY_APPLIED")
+        self.assertEqual(self._last_event()["policy_version"], 5)
+
+        # 4. Rollback (version <= 5) -> rifiutato
+        ok, _ = self.ctrl.apply_remote_policy(sign_pol(valid_pol), policy_pub)
+        self.assertFalse(ok)
+
+        # 5. L'operatore revocato dalla policy remota ora è subito negato
+        sid = self._start_session()
+        self.assertEqual(self.ctrl.handle_line(f"BADGE_OK {sid} {self.demo_uid}"), f"DENY {sid}")
+        self.assertEqual(self._last_event()["reason"], "BADGE_REVOKED")
+
 
 if __name__ == "__main__":
     unittest.main()

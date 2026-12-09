@@ -19,6 +19,7 @@ from typing import Any
 import rfc8785
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHash, VerificationError, VerifyMismatchError
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -106,6 +107,38 @@ def sign_event(event: dict[str, Any], private_key: ec.EllipticCurvePrivateKey, k
             "value": base64.b64encode(der_sig).decode("ascii"),
         },
     }
+
+
+def load_public_key_pem(public_key_path: Path) -> ec.EllipticCurvePublicKey:
+    """Carica una chiave pubblica ECDSA P-256 (SubjectPublicKeyInfo PEM)."""
+    key = serialization.load_pem_public_key(public_key_path.read_bytes())
+    if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(key.curve, ec.SECP256R1):
+        raise ValueError(f"{public_key_path} non contiene una chiave pubblica EC P-256")
+    return key
+
+
+def verify_policy_envelope(
+    envelope: dict[str, Any],
+    public_key: ec.EllipticCurvePublicKey,
+) -> bool:
+    """Verifica la firma ES256 su `envelope['policy']` in forma canonica RFC 8785."""
+    if not isinstance(envelope, dict):
+        return False
+    policy = envelope.get("policy")
+    sig = envelope.get("sig")
+    if not isinstance(policy, dict) or not isinstance(sig, dict):
+        return False
+    if sig.get("alg") != SIGNATURE_ALG:
+        return False
+    val = sig.get("value")
+    if not isinstance(val, str) or not val:
+        return False
+    try:
+        der_sig = base64.b64decode(val, validate=True)
+        public_key.verify(der_sig, canonical_bytes(policy), ec.ECDSA(hashes.SHA256()))
+        return True
+    except (ValueError, InvalidSignature):
+        return False
 
 
 def hash_pin(pin: str) -> str:

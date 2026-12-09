@@ -15,6 +15,7 @@ from crypto_utils import (
     export_public_key_pem,
     load_or_create_pseudonym_key,
     load_or_create_signing_key,
+    load_public_key_pem,
 )
 from db import GatewayStore
 from led import LedController
@@ -41,6 +42,17 @@ def main() -> int:
         green_pin=cfg.led_green_pin,
         unlock_seconds=cfg.unlock_seconds,
     )
+    policy_pub_key = None
+    if cfg.policy_public_key is not None:
+        policy_pub_key = load_public_key_pem(cfg.policy_public_key)
+        log.info("Chiave pubblica policy caricata da %s", cfg.policy_public_key)
+
+    controller: GatewayController
+
+    def _on_policy(envelope: dict) -> None:
+        if policy_pub_key is not None:
+            controller.apply_remote_policy(envelope, policy_pub_key)
+
     mqtt_sync = MqttSync(
         store=store,
         gateway_id=cfg.gateway_id,
@@ -53,9 +65,8 @@ def main() -> int:
         ca_cert=cfg.mqtt_ca_cert,
         client_cert=cfg.mqtt_client_cert,
         client_key=cfg.mqtt_client_key,
+        on_policy_message=_on_policy if policy_pub_key is not None else None,
     )
-
-    controller: GatewayController
 
     def _on_granted(subject: str) -> None:
         led.grant_window(on_ended=lambda: controller.emit_unlock_ended(subject))

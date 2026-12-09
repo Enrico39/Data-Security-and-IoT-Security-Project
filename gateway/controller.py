@@ -11,9 +11,9 @@ from typing import Any, Callable
 
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from crypto_utils import compute_subject, sign_event, verify_pin
+from crypto_utils import canonical_sha256, compute_subject, sign_event, verify_pin, verify_policy_envelope
 from db import GatewayStore, format_ts_utc
-from policy import check_subject_status, evaluate_access
+from policy import check_subject_status, evaluate_access, validate_policy_update
 
 log = logging.getLogger("gateway.controller")
 
@@ -72,6 +72,41 @@ class GatewayController:
     def emit_unlock_ended(self, subject: str) -> int:
         """Registra la fine della finestra di sblocco simulata (5 s)."""
         return self._record_event(event_type="SIMULATED_UNLOCK_ENDED", subject=subject)
+
+    def apply_remote_policy(
+        self,
+        envelope: dict[str, Any],
+        policy_public_key: ec.EllipticCurvePublicKey,
+    ) -> tuple[bool, str]:
+        """Verifica firma ES256, anti-rollback e scadenza; applica la policy ed emette POLICY_APPLIED."""
+        if not verify_policy_envelope(envelope, policy_public_key):
+            log.warning("Policy remota scartata: firma ES256 non valida")
+            return False, "firma non valida"
+
+        policy = envelope["policy"]
+        current = self._store.get_policy()
+        current_version = current.version if current else 0
+        now = self._now_fn()
+        ok, reason = validate_policy_update(policy, current_version, now)
+        if not ok:
+            log.warning("Policy remota scartata: %s", reason)
+            return False, reason
+
+        policy_hash = canonical_sha256(policy)
+        self._store.save_policy(
+            version=policy["version"],
+            policy_hash=policy_hash,
+            policy=policy,
+            now_utc=now,
+        )
+        seq = self.emit_system_event("POLICY_APPLIED")
+        log.info(
+            "Policy remota applicata: version=%d hash=%s... (evento POLICY_APPLIED seq=%d)",
+            policy["version"],
+            policy_hash[:16],
+            seq,
+        )
+        return True, "ok"
 
     def _record_event(
         self,
