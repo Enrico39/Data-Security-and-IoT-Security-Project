@@ -12,6 +12,12 @@
       "keys": [
         { "kid": "gw-01-k1", "public_key_file": "keys/gw-01.pem" }
       ]
+    },
+    {
+      "gateway_id": "gw-02",
+      "keys": [
+        { "kid": "gw-02-k1", "public_key_file": "keys/gw-02.pem" }
+      ]
     }
   ]
 }
