@@ -1,6 +1,6 @@
 # Backend: ricezione, verifica e archiviazione degli eventi
 
-Il backend Node.js riceve tramite MQTT gli eventi firmati dai gateway, li verifica secondo [`docs/event-schema.md`](../docs/event-schema.md), li archivia in MongoDB e conferma al gateway fino a quale evento non ci sono mancanze. Broker MQTT, database e rete blockchain Besu, su cui si ancorano i lotti di eventi, girano in Docker.
+Il backend Node.js riceve tramite MQTT gli eventi firmati dai gateway, li verifica secondo [`docs/event-schema.md`](../docs/event-schema.md), li archivia in MongoDB e conferma al gateway fino a quale evento non ci sono mancanze. Poi raggruppa gli eventi in lotti per finestre temporali e ne registra i commitment sul contratto `AuditAnchor` della rete Besu. Broker MQTT, database e rete Besu girano in Docker.
 
 ## Struttura
 
@@ -13,14 +13,20 @@ backend/
 │   ├── event-schema.js       validazione rigida della struttura degli eventi (§2)
 │   ├── signature.js          forma canonica RFC 8785 e verifica ECDSA P-256 (§4)
 │   ├── ingest.js             controlli di ricezione e archiviazione idempotente (§7)
-│   ├── index.js              collegamento a MQTT e MongoDB, pubblicazione delle conferme (§5.1)
+│   ├── index.js              collegamento a MQTT, MongoDB e Besu, conferme (§5.1), ancoraggio periodico
+│   ├── anchor/
+│   │   ├── merkle.js         albero di Merkle RFC 6962, prove di inclusione e commitment (§8.2)
+│   │   ├── anchorer.js       lotti per finestre temporali e ancoraggio con ripresa dopo interruzioni (§8.1)
+│   │   ├── registry.js       collegamento al contratto AuditAnchor con l'account publisher (ethers.js)
+│   │   └── proof.js          prova di inclusione di un singolo evento e sua verifica (§8.3)
 │   └── store/
-│       ├── mongo-store.js    archivio MongoDB con indice univoco (gateway_id, seq)
+│       ├── mongo-store.js    archivio MongoDB: eventi, conferme e lotti
 │       └── memory-store.js   archivio in memoria per i test
 ├── test/                     test automatici (node:test)
 ├── scripts/
 │   ├── replay-vectors.js     gateway simulato: pubblica docs/test-vectors sul broker
 │   ├── check-db.sh           controllo del database con l'utente applicativo
+│   ├── prove-event.js        prova di inclusione di un evento, verificata contro Besu
 │   └── setup-besu.sh         generazione di chiavi, genesis e permessi della rete Besu
 ├── docker-compose.yml        Mosquitto, MongoDB e Besu
 └── infra/                    configurazione di Mosquitto, MongoDB e Besu
@@ -41,6 +47,37 @@ backend/
 I messaggi sono elaborati uno alla volta nell'ordine di arrivo. La sessione MQTT del backend è persistente: con il backend spento il broker conserva i messaggi QoS 1 e li consegna alla riconnessione. I log sono righe JSON con identificativi tecnici ed esiti, senza lo pseudonimo dell'operatore.
 
 I numeri progressivi di ogni gateway partono da 1.
+
+## Ancoraggio dei lotti
+
+Si attiva quando in `.env` è presente `ANCHOR_ADDRESS`. Ogni 15 secondi `anchorer.js` controlla se ci sono finestre chiuse da ancorare. La durata delle finestre è letta dal contratto, che la fissa all'installazione.
+
+1. **Composizione del lotto.** Un lotto contiene gli eventi **ricevuti** dal backend nella finestra, ordinati per `(gateway_id, seq)`. Conta l'istante di ricezione, non quello dell'evento, quindi un evento della coda offline entra nella finestra in cui arriva.
+2. **Commitment.** Il backend calcola la radice di Merkle (RFC 6962), genera un nonce casuale da 32 byte e calcola il commitment.
+3. **Salvataggio prima dell'invio.** Il lotto viene salvato nella collezione `batches` con stato `pending` **prima** di inviare la transazione `anchorBatch` con l'account publisher.
+4. **Conferma.** A transazione confermata, lotto ed eventi vengono segnati come ancorati (`batch_id`, `anchored_at`).
+
+Comportamenti previsti:
+
+- **Finestre vuote.** Mentre il backend è in funzione si registra un lotto per ogni finestra, anche vuota: sulla catena non risulta nemmeno se in un certo intervallo qualcuno è passato. Le finestre vuote di quando il backend era spento si saltano.
+- **Ripresa dopo un'interruzione.** Se il backend si ferma fra il salvataggio e la conferma, al riavvio confronta il lotto `pending` con il registro: se la transazione era già andata a buon fine lo completa, altrimenti la invia di nuovo con lo **stesso** commitment. Non si creano mai doppioni.
+- **Errori di rete.** Se Besu non risponde, il lotto resta `pending` e si riprova al giro successivo.
+- **Incoerenze.** Se il registro contiene per lo stesso lotto un commitment diverso, o si aspetta un altro identificativo, l'ancoraggio si **ferma** con un errore nel log. Succede per esempio se qualcuno scrive nel registro con lo stesso account o se il database è stato azzerato. Il backend non prova a correggere da solo: serve un intervento.
+- **Privilegio minimo.** Il backend usa solo la chiave del publisher (`BESU_PUBLISHER_PRIVATE_KEY`) e all'avvio controlla che abbia `PUBLISHER_ROLE`. Non legge la chiave dell'amministratore, quindi non può cambiare ruoli né finalità del registro.
+- **Riservatezza del nonce.** Il nonce resta solo in MongoDB e non compare nei log né nell'output degli script.
+
+**Prova di inclusione di un evento** (con backend, MongoDB e Besu attivi):
+
+```bash
+npm run prove -- gw-test-01 2 --tamper
+```
+
+Lo script:
+1. costruisce la prova dell'evento;
+2. la verifica in modo indipendente (foglia → radice → commitment);
+3. confronta il commitment con quello registrato su Besu;
+4. con `--tamper`, controlla che un evento alterato venga respinto;
+5. notifica al registro l'accesso, con finalità `AUDIT_SICUREZZA` e ruolo `AUDITOR`.
 
 ## Servizi
 
@@ -130,6 +167,8 @@ npm test
 
 Risultato atteso: `found 0 vulnerabilities` e tutti i test superati.
 
+`package.json` contiene un `override`: `ethers` 6.17.0 richiede `ws` 8.21.0, che ha una vulnerabilità nota di gravità alta (GHSA-37g9-w4hg-h9qr, esaurimento della memoria). L'override impone `ws` 8.23.1, che la corregge. Il backend comunque non usa WebSocket verso Besu, solo HTTP.
+
 **6. Avviare il backend** (il terminale resta occupato; si ferma con Ctrl+C):
 
 ```bash
@@ -143,11 +182,17 @@ npm run replay
 bash scripts/check-db.sh
 ```
 
+Con l'ancoraggio attivo, dopo la chiusura della finestra `check-db.sh` mostra gli eventi collegati a un lotto. A quel punto si può eseguire `npm run prove`.
+
 **Spegnimento** a fine sessione: Ctrl+C sul backend, poi `docker compose stop`. I dati restano nei volumi; `docker compose down -v` li cancella.
 
 ## Rete Besu
 
-Dopo il primo avvio, il contratto `AuditAnchor` si installa e si collauda dalla cartella `blockchain/` come descritto nel suo README. L'indirizzo del contratto va aggiunto a `.env` come `ANCHOR_ADDRESS`.
+Dopo il primo avvio, il contratto `AuditAnchor` si installa e si collauda dalla cartella `blockchain/` come descritto nel suo README. L'indirizzo del contratto va aggiunto a `.env` come `ANCHOR_ADDRESS`: da quel momento il backend ancora i lotti.
+
+La durata delle finestre si sceglie all'installazione (`ANCHOR_WINDOW_SECONDS`) e non si può cambiare. Per sviluppo e demo si usano **60 secondi**, così un lotto compare dopo circa un minuto. In esercizio il valore previsto è un'ora. Cambiarla significa installare un nuovo contratto e azzerare la collezione `batches`.
+
+Lo script `check-besu.ts` aggiunge un lotto di prova al registro. Va usato solo su un contratto appena installato, **prima** di avviare il backend con l'ancoraggio: dopo, il backend troverebbe nel registro un lotto che non conosce e si fermerebbe.
 
 Per ricreare la rete da zero (si perdono catena e contratto installato):
 
@@ -199,4 +244,5 @@ Eseguita il 25/11/2026 con Mosquitto 2.1.2, MongoDB 8.0.38 e i vettori di `docs/
 | Controllo della policy | Il controllo di `policy_version` e `policy_hash` contro le versioni emesse (§7, punto 7) non è ancora attivo: la distribuzione firmata della policy non è implementata. | Da aggiungere insieme alla pubblicazione della policy e al contratto `PolicyRegistry`. |
 | Un solo validatore Besu | La rete della demo ha un solo nodo validatore: se si ferma, non si producono blocchi. QBFT tollera guasti o comportamenti malevoli solo con almeno 4 validatori. | Sufficiente per dimostrare permissioning e ancoraggio sul PC di sviluppo. In un consorzio reale ogni organizzazione gestirebbe almeno un validatore, in UE. |
 | Chiavi degli account Besu in `.env` | Amministratore e publisher hanno chiavi software nello stesso file, sul PC di sviluppo. | In produzione la chiave di amministrazione starebbe fuori dal server del backend e quella del publisher in un modulo hardware (HSM). |
+| Lotti non ancora registrati | Gli eventi della finestra in corso, più il margine di 5 secondi, sono protetti solo dalla firma del gateway e dal database finché il lotto non è ancorato. | Con finestre da un'ora la finestra di esposizione è al massimo di circa un'ora; in demo di circa un minuto. |
 | Compatibilità di MongoDB con il kernel | Le note di rilascio di MongoDB 8.0 segnalano crash all'avvio con i kernel Linux dalla 6.19 alla 7.0.13. Il kernel WSL in uso è il 6.18. | Verificare `uname -r` dopo gli aggiornamenti di WSL. |

@@ -26,7 +26,12 @@ const REQUIRED = [
  * @property {{ url: string, username: string, password: string }} mqtt
  * @property {string} gatewayKeysFile - Percorso del registro delle chiavi dei gateway.
  * @property {number} maxClockSkewMs - Anticipo massimo ammesso per l'istante di un evento.
+ * @property {{ rpcUrl: string, publisherKey: string, address: string } | null} anchor
+ *   Collegamento al contratto AuditAnchor; null se l'ancoraggio è disattivato.
  */
+
+/** Variabili richieste quando l'ancoraggio è attivo (ANCHOR_ADDRESS presente). */
+const REQUIRED_FOR_ANCHOR = ['BESU_RPC_URL', 'BESU_PUBLISHER_PRIVATE_KEY'];
 
 /**
  * Costruisce la configurazione a partire dalle variabili d'ambiente.
@@ -49,6 +54,22 @@ export function loadConfig(env) {
   const host = env.MONGO_HOST ?? '127.0.0.1:27018';
   const uri = `mongodb://${user}:${password}@${host}/${env.MONGO_APP_DB}?authSource=${env.MONGO_APP_DB}`;
 
+  // L'ancoraggio si attiva solo dopo aver installato il contratto e scritto
+  // ANCHOR_ADDRESS in .env. Il backend usa la chiave del publisher, mai
+  // quella dell'amministratore del contratto.
+  let anchor = null;
+  if (env.ANCHOR_ADDRESS) {
+    const missingAnchor = REQUIRED_FOR_ANCHOR.filter((name) => !env[name]);
+    if (missingAnchor.length > 0) {
+      throw new Error(`ANCHOR_ADDRESS presente ma mancano nel file .env: ${missingAnchor.join(', ')}`);
+    }
+    anchor = {
+      rpcUrl: env.BESU_RPC_URL,
+      publisherKey: env.BESU_PUBLISHER_PRIVATE_KEY,
+      address: env.ANCHOR_ADDRESS,
+    };
+  }
+
   return {
     mongo: { uri, dbName: env.MONGO_APP_DB },
     mqtt: {
@@ -59,5 +80,6 @@ export function loadConfig(env) {
     gatewayKeysFile: env.GATEWAY_KEYS_FILE
       ?? fileURLToPath(new URL('../config/gateways.json', import.meta.url)),
     maxClockSkewMs: 2 * 60 * 1000,
+    anchor,
   };
 }

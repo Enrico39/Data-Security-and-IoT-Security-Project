@@ -7,11 +7,18 @@
  * uno alla volta, nell'ordine di arrivo, così il calcolo del progressivo
  * confermabile non subisce interferenze.
  *
- * Avvio: `npm start` dalla cartella backend/, con Mosquitto e MongoDB attivi.
+ * Se in .env è presente ANCHOR_ADDRESS, il backend forma anche i lotti di
+ * eventi per finestre temporali e ne registra i commitment sul contratto
+ * AuditAnchor della rete Besu (src/anchor/anchorer.js, event-schema.md §8).
+ *
+ * Avvio: `npm start` dalla cartella backend/, con Mosquitto, MongoDB e, se
+ * l'ancoraggio è attivo, Besu in funzione.
  */
 
 import mqtt from 'mqtt';
 
+import { BatchAnchorer } from './anchor/anchorer.js';
+import { BesuAnchorRegistry } from './anchor/registry.js';
 import { loadConfig } from './config.js';
 import { ingestMessage } from './ingest.js';
 import { loadGatewayKeys } from './signature.js';
@@ -19,6 +26,9 @@ import { MongoEventStore } from './store/mongo-store.js';
 
 /** Topic a cui il backend si iscrive: eventi di qualunque gateway. */
 const EVENTS_SUBSCRIPTION = 'ac/v1/+/events';
+
+/** Intervallo fra due controlli delle finestre da ancorare. */
+const ANCHOR_INTERVAL_MS = 15_000;
 
 /**
  * Scrive una riga di log in formato JSON.
@@ -57,6 +67,30 @@ async function main() {
   const keys = loadGatewayKeys(config.gatewayKeysFile);
   const { store, client: mongoClient } = await MongoEventStore.connect(config.mongo.uri, config.mongo.dbName);
   log('info', 'connesso a MongoDB', { db: config.mongo.dbName, gateway_keys: keys.size });
+
+  // Ancoraggio dei lotti: un giro subito e poi a intervalli regolari.
+  let anchorTimer = null;
+  let anchorRun = Promise.resolve();
+  if (config.anchor) {
+    const registry = new BesuAnchorRegistry(config.anchor);
+    if (!(await registry.isPublisher())) {
+      throw new Error(`l'account ${registry.publisherAddress} non ha PUBLISHER_ROLE sul contratto ${config.anchor.address}`);
+    }
+    const anchorer = new BatchAnchorer({ store, registry, log });
+    const windowSeconds = await anchorer.init();
+    log('info', 'ancoraggio attivo', {
+      contract: config.anchor.address,
+      publisher: registry.publisherAddress,
+      window_seconds: windowSeconds,
+    });
+    const tick = () => {
+      if (!anchorer.running) anchorRun = anchorer.runOnce();
+    };
+    tick();
+    anchorTimer = setInterval(tick, ANCHOR_INTERVAL_MS);
+  } else {
+    log('warn', 'ancoraggio disattivato: ANCHOR_ADDRESS assente in .env');
+  }
 
   const client = await mqtt.connectAsync(config.mqtt.url, {
     username: config.mqtt.username,
@@ -101,6 +135,8 @@ async function main() {
   /** Chiude le connessioni in modo ordinato. */
   const shutdown = async () => {
     log('info', 'arresto in corso');
+    clearInterval(anchorTimer);
+    await anchorRun;
     await queue;
     await client.endAsync();
     await mongoClient.close();

@@ -24,6 +24,10 @@
  * @property {(gatewayId: string) => Promise<number>} advanceContiguous
  *   Restituisce il massimo n tale che gli eventi 1..n del gateway siano tutti
  *   presenti (0 se manca il primo).
+ *
+ * Gli archivi implementano anche le funzioni per i lotti descritte in
+ * src/anchor/anchorer.js (BatchStore) e quelle per le prove di inclusione
+ * (findEvent, batchByWindow).
  */
 
 /** @implements {EventStore} */
@@ -33,6 +37,8 @@ export class MemoryEventStore {
     this.events = new Map();
     /** @type {Map<string, number>} */
     this.contiguous = new Map();
+    /** @type {Map<number, import('../anchor/anchorer.js').BatchRecord>} */
+    this.batches = new Map();
   }
 
   /**
@@ -43,7 +49,7 @@ export class MemoryEventStore {
     const id = `${record.gatewayId}:${record.seq}`;
     const existing = this.events.get(id);
     if (existing) return existing.eventSha256 === record.eventSha256 ? 'duplicate' : 'conflict';
-    this.events.set(id, structuredClone(record));
+    this.events.set(id, { ...structuredClone(record), batchId: null, anchoredAt: null });
     return 'accepted';
   }
 
@@ -56,5 +62,71 @@ export class MemoryEventStore {
     while (this.events.has(`${gatewayId}:${upTo + 1}`)) upTo += 1;
     this.contiguous.set(gatewayId, upTo);
     return upTo;
+  }
+
+  /**
+   * Eventi ricevuti in [from, to), ordinati per (gatewayId, seq).
+   * @param {Date} from
+   * @param {Date} to
+   */
+  async eventsReceivedBetween(from, to) {
+    return [...this.events.values()]
+      .filter((e) => e.receivedAt >= from && e.receivedAt < to)
+      .sort((a, b) => (a.gatewayId < b.gatewayId ? -1 : a.gatewayId > b.gatewayId ? 1 : a.seq - b.seq))
+      .map((e) => structuredClone(e));
+  }
+
+  /** @returns {Promise<Date|null>} Ricezione dell'evento non ancorato più vecchio. */
+  async earliestUnanchoredReceivedAt() {
+    let earliest = null;
+    for (const e of this.events.values()) {
+      if (e.anchoredAt === null && (earliest === null || e.receivedAt < earliest)) earliest = e.receivedAt;
+    }
+    return earliest;
+  }
+
+  /** @returns {Promise<import('../anchor/anchorer.js').BatchRecord|null>} */
+  async lastBatch() {
+    if (this.batches.size === 0) return null;
+    return structuredClone(this.batches.get(Math.max(...this.batches.keys())));
+  }
+
+  /** @param {import('../anchor/anchorer.js').BatchRecord} batch */
+  async insertBatch(batch) {
+    if (this.batches.has(batch.batchId)) throw new Error(`lotto ${batch.batchId} già presente`);
+    if ([...this.batches.values()].some((b) => b.windowId === batch.windowId)) {
+      throw new Error(`finestra ${batch.windowId} già presente`);
+    }
+    this.batches.set(batch.batchId, structuredClone(batch));
+  }
+
+  /**
+   * Segna un lotto come ancorato e collega a esso gli eventi della finestra.
+   * @returns {Promise<number>} Eventi collegati.
+   */
+  async markBatchAnchored(batchId, { txHash, blockNumber, anchoredAt }, from, to) {
+    const batch = this.batches.get(batchId);
+    Object.assign(batch, { status: 'anchored', txHash, blockNumber, anchoredAt });
+    let marked = 0;
+    for (const e of this.events.values()) {
+      if (e.receivedAt >= from && e.receivedAt < to && e.batchId === null) {
+        e.batchId = batchId;
+        e.anchoredAt = anchoredAt;
+        marked += 1;
+      }
+    }
+    return marked;
+  }
+
+  /** Evento archiviato, o null. */
+  async findEvent(gatewayId, seq) {
+    const e = this.events.get(`${gatewayId}:${seq}`);
+    return e ? structuredClone(e) : null;
+  }
+
+  /** Lotto della finestra indicata, o null. */
+  async batchByWindow(windowId) {
+    const b = [...this.batches.values()].find((x) => x.windowId === windowId);
+    return b ? structuredClone(b) : null;
   }
 }

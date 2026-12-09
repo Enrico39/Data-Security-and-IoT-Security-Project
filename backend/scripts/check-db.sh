@@ -2,8 +2,9 @@
 # Controllo del contenuto del database con l'utente applicativo del backend.
 #
 # Stampa il numero di eventi salvati e il loro elenco (senza lo pseudonimo
-# dell'operatore), gli indici, lo stato delle conferme e verifica che l'utente
-# applicativo NON possa leggere il database di amministrazione (minimo privilegio).
+# dell'operatore), gli indici, lo stato delle conferme, i lotti ancorati (senza
+# il nonce) e verifica che l'utente applicativo NON possa leggere il database
+# di amministrazione (minimo privilegio).
 # Le credenziali sono lette da .env e passate al container senza comparire a schermo.
 #
 # Uso, dalla cartella backend/ con i servizi avviati: bash scripts/check-db.sh
@@ -18,9 +19,14 @@ docker exec -i -e MONGO_APP_DB -e MONGO_APP_USER -e MONGO_APP_PASSWORD ac-mongo 
 const d = db.getSiblingDB(process.env.MONGO_APP_DB);
 print("eventi salvati:", d.events.countDocuments());
 d.events.find().sort({ gateway_id: 1, seq: 1 }).forEach((e) =>
-  print("  ", e.gateway_id, "seq", e.seq, e.envelope.event.type, "ricevuto", e.received_at.toISOString()));
+  print("  ", e.gateway_id, "seq", e.seq, e.envelope.event.type, "ricevuto", e.received_at.toISOString(),
+    e.batch_id === null || e.batch_id === undefined ? "non ancorato" : `lotto ${e.batch_id}`));
 print("indici:", d.events.getIndexes().map((i) => i.name).join(", "));
 d.gateway_state.find({}, { _id: 0, gateway_id: 1, acked_up_to: 1 }).forEach((s) => print("stato:", JSON.stringify(s)));
+const withEvents = d.batches.countDocuments({ event_count: { $gt: 0 } });
+print("lotti:", d.batches.countDocuments(), `(con eventi: ${withEvents}, in sospeso: ${d.batches.countDocuments({ status: "pending" })})`);
+d.batches.find({ event_count: { $gt: 0 } }, { _id: 0, nonce: 0 }).sort({ batch_id: -1 }).limit(5).forEach((b) =>
+  print("  ", "lotto", b.batch_id, "finestra", b.window_id, "eventi", b.event_count, b.status, "blocco", b.block_number));
 try {
   db.getSiblingDB("admin").getCollectionNames();
   print("accesso al database admin: CONSENTITO (problema!)");

@@ -8,6 +8,9 @@
  *   impossibili i duplicati anche in caso di elaborazioni concorrenti.
  * - `gateway_state`: per ogni gateway, il progressivo fino al quale non
  *   mancano eventi, cioè il valore confermato al gateway.
+ * - `batches`: un documento per lotto (src/anchor/anchorer.js), con radice,
+ *   commitment, stato dell'ancoraggio e nonce. Il nonce è il segreto che
+ *   permette di collegare il commitment on-chain agli eventi: resta solo qui.
  */
 
 import { MongoClient } from 'mongodb';
@@ -23,6 +26,7 @@ export class MongoEventStore {
   constructor(db) {
     this.events = db.collection('events');
     this.state = db.collection('gateway_state');
+    this.batches = db.collection('batches');
   }
 
   /**
@@ -41,6 +45,9 @@ export class MongoEventStore {
       { unique: true, name: 'gateway_seq_unique' },
     );
     await store.state.createIndex({ gateway_id: 1 }, { unique: true, name: 'gateway_unique' });
+    await store.events.createIndex({ received_at: 1 }, { name: 'received_at' });
+    await store.batches.createIndex({ batch_id: 1 }, { unique: true, name: 'batch_id_unique' });
+    await store.batches.createIndex({ window_id: 1 }, { unique: true, name: 'window_id_unique' });
     return { store, client };
   }
 
@@ -59,7 +66,8 @@ export class MongoEventStore {
         envelope: record.envelope,
         event_sha256: record.eventSha256,
         received_at: record.receivedAt,
-        // Valorizzato quando il lotto che contiene l'evento è registrato on-chain.
+        // Valorizzati quando il lotto che contiene l'evento è registrato on-chain.
+        batch_id: null,
         anchored_at: null,
       });
       return 'accepted';
@@ -92,4 +100,99 @@ export class MongoEventStore {
     );
     return upTo;
   }
+
+  /**
+   * Eventi ricevuti in [from, to), ordinati per (gateway_id, seq).
+   * @param {Date} from
+   * @param {Date} to
+   * @returns {Promise<Array<{gatewayId: string, seq: number, envelope: object, receivedAt: Date}>>}
+   */
+  async eventsReceivedBetween(from, to) {
+    const docs = await this.events
+      .find({ received_at: { $gte: from, $lt: to } }, { projection: { _id: 0, gateway_id: 1, seq: 1, envelope: 1, received_at: 1 } })
+      .sort({ gateway_id: 1, seq: 1 })
+      .toArray();
+    return docs.map((d) => ({ gatewayId: d.gateway_id, seq: d.seq, envelope: d.envelope, receivedAt: d.received_at }));
+  }
+
+  /** @returns {Promise<Date|null>} Ricezione dell'evento non ancorato più vecchio. */
+  async earliestUnanchoredReceivedAt() {
+    const doc = await this.events.findOne(
+      { anchored_at: null },
+      { sort: { received_at: 1 }, projection: { received_at: 1 } },
+    );
+    return doc?.received_at ?? null;
+  }
+
+  /** @returns {Promise<import('../anchor/anchorer.js').BatchRecord|null>} */
+  async lastBatch() {
+    const doc = await this.batches.findOne({}, { sort: { batch_id: -1 } });
+    return doc ? fromBatchDoc(doc) : null;
+  }
+
+  /** @param {import('../anchor/anchorer.js').BatchRecord} batch */
+  async insertBatch(batch) {
+    await this.batches.insertOne({
+      batch_id: batch.batchId,
+      window_id: batch.windowId,
+      nonce: batch.nonce,
+      root: batch.root,
+      event_count: batch.eventCount,
+      commitment: batch.commitment,
+      status: batch.status,
+      created_at: batch.createdAt,
+      tx_hash: null,
+      block_number: null,
+      anchored_at: null,
+    });
+  }
+
+  /**
+   * Segna un lotto come ancorato e collega a esso gli eventi della finestra.
+   * @returns {Promise<number>} Eventi collegati.
+   */
+  async markBatchAnchored(batchId, { txHash, blockNumber, anchoredAt }, from, to) {
+    await this.batches.updateOne(
+      { batch_id: batchId },
+      { $set: { status: 'anchored', tx_hash: txHash, block_number: blockNumber, anchored_at: anchoredAt } },
+    );
+    const res = await this.events.updateMany(
+      { received_at: { $gte: from, $lt: to }, batch_id: null },
+      { $set: { batch_id: batchId, anchored_at: anchoredAt } },
+    );
+    return res.modifiedCount;
+  }
+
+  /** Evento archiviato, o null. */
+  async findEvent(gatewayId, seq) {
+    const d = await this.events.findOne({ gateway_id: gatewayId, seq });
+    return d ? { gatewayId: d.gateway_id, seq: d.seq, envelope: d.envelope, receivedAt: d.received_at, batchId: d.batch_id, anchoredAt: d.anchored_at } : null;
+  }
+
+  /** Lotto della finestra indicata, o null. */
+  async batchByWindow(windowId) {
+    const doc = await this.batches.findOne({ window_id: windowId });
+    return doc ? fromBatchDoc(doc) : null;
+  }
+}
+
+/**
+ * Converte un documento della collezione `batches` nel formato BatchRecord.
+ * @param {object} d
+ * @returns {import('../anchor/anchorer.js').BatchRecord}
+ */
+function fromBatchDoc(d) {
+  return {
+    batchId: d.batch_id,
+    windowId: d.window_id,
+    nonce: d.nonce,
+    root: d.root,
+    eventCount: d.event_count,
+    commitment: d.commitment,
+    status: d.status,
+    createdAt: d.created_at,
+    txHash: d.tx_hash,
+    blockNumber: d.block_number,
+    anchoredAt: d.anchored_at,
+  };
 }

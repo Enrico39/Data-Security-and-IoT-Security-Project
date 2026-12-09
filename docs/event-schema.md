@@ -85,7 +85,7 @@ L'evento viaggia come JSON UTF-8, in una busta che separa il contenuto dalla fir
 
 `BADGE_UNKNOWN`, `BADGE_REVOKED`, `PIN_WRONG`, `PIN_LOCKED`, `OUT_OF_SHIFT`, `ROLE_NOT_ALLOWED`, `POLICY_EXPIRED`, `TIMEOUT`, `CANCELLED` (l'utente ha annullato con `*`).
 
-`PIN_LOCKED` indica che l'operatore è nel periodo di blocco dopo troppi PIN errati consecutivi, secondo la [politica dei tentativi del servizio Pi](../firmware/terminal_2fa/README.md#politica-proposta-per-il-servizio-pi). In questo caso il PIN non viene chiesto e `factors.pin` vale `skipped`.
+`PIN_LOCKED` indica che l'operatore è nel periodo di blocco dopo troppi PIN errati consecutivi, secondo la [politica dei tentativi del gateway](../gateway/README.md#caratteristiche-di-sicurezza-implementate): blocco progressivo, persistito in SQLite. In questo caso il PIN non viene chiesto e `factors.pin` vale `skipped`.
 
 ### 2.3 Esiti dei fattori per caso
 
@@ -250,7 +250,7 @@ Senza il nonce il commitment non si può ricollegare agli eventi, nemmeno da chi
 ### 8.3 Verifica
 
 - **Lotto intero:** chi dispone di eventi e nonce, cioè il titolare o l'auditor autorizzato, ricalcola radice e commitment e li confronta con `getBatch(batchId)`.
-- **Singolo evento:** il backend fornisce la **prova di inclusione** (gli hash fratelli lungo il cammino) insieme a nonce, conteggio e finestra. Chi la riceve ricalcola il commitment senza vedere gli altri eventi del lotto.
+- **Singolo evento:** il backend fornisce la **prova di inclusione** (gli hash fratelli lungo il cammino) insieme a nonce, conteggio e finestra. Chi la riceve ricalcola il commitment senza vedere gli altri eventi del lotto. La sola prova di Merkle non fissa il numero di eventi del lotto: lo fissa il commitment, che lo contiene. Implementazione in `backend/src/anchor/proof.js`, dimostrazione con `npm run prove` (README del backend).
 
 ### 8.4 Conservazione e cancellazione
 
