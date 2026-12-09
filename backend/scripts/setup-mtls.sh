@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+#
+# Genera la PKI locale ECDSA P-256 per MQTT con TLS 1.3 e mTLS.
+#
+# Uso (dalla cartella backend/):
+#   bash scripts/setup-mtls.sh [IP_LAN_DEL_PC ...]
+#
+# Produce in backend/infra/mosquitto/certs/ (esclusa da Git):
+#   ca.crt / ca.key              CA locale (ECDSA P-256)
+#   server.crt / server.key      certificato del broker (SAN: localhost, 127.0.0.1 + IP LAN)
+#   backend.crt / backend.key    certificato client del backend (CN=backend)
+#   gw-01.crt / gw-01.key        certificato client del gateway gw-01 (CN=gw-01)
+#   gw-02.crt / gw-02.key        certificato client del gateway gw-02 (CN=gw-02)
+#
+# Tutte le chiavi private hanno permessi ristretti; server.key è intestata
+# all'utente mosquitto nel container Docker per consentire la lettura sicura.
+
+set -euo pipefail
+
+BACKEND_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+CERTS_DIR="$BACKEND_DIR/infra/mosquitto/certs"
+DAYS=365
+
+umask 077
+mkdir -p "$CERTS_DIR"
+
+# Costruzione lista SAN per il certificato del broker.
+SAN_ENTRIES=("DNS:localhost" "IP:127.0.0.1")
+for arg in "$@"; do
+  if [[ "$arg" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    SAN_ENTRIES+=("IP:$arg")
+  else
+    SAN_ENTRIES+=("DNS:$arg")
+  fi
+done
+SAN_LIST="$(IFS=,; echo "${SAN_ENTRIES[*]}")"
+
+gen_ec_key() {
+  openssl ecparam -name prime256v1 -genkey -noout -out "$1"
+  chmod 600 "$1"
+}
+
+echo "1/5 Genero CA locale ECDSA P-256..."
+gen_ec_key "$CERTS_DIR/ca.key"
+openssl req -x509 -new -sha256 -days "$DAYS" \
+  -key "$CERTS_DIR/ca.key" \
+  -subj "/CN=AccessControl-Local-CA/O=UniSA-IoT-DataSec" \
+  -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -out "$CERTS_DIR/ca.crt"
+chmod 644 "$CERTS_DIR/ca.crt"
+
+echo "2/5 Genero certificato server Mosquitto (SAN: $SAN_LIST)..."
+gen_ec_key "$CERTS_DIR/server.key"
+openssl req -new -sha256 \
+  -key "$CERTS_DIR/server.key" \
+  -subj "/CN=mosquitto" \
+  -out "$CERTS_DIR/server.csr"
+
+cat > "$CERTS_DIR/server.ext" <<EOF
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=$SAN_LIST
+EOF
+
+openssl x509 -req -sha256 -days "$DAYS" \
+  -in "$CERTS_DIR/server.csr" \
+  -CA "$CERTS_DIR/ca.crt" -CAkey "$CERTS_DIR/ca.key" -CAcreateserial \
+  -extfile "$CERTS_DIR/server.ext" \
+  -out "$CERTS_DIR/server.crt"
+chmod 644 "$CERTS_DIR/server.crt"
+rm -f "$CERTS_DIR/server.csr" "$CERTS_DIR/server.ext"
+
+gen_client_cert() {
+  local cn="$1"
+  gen_ec_key "$CERTS_DIR/$cn.key"
+  openssl req -new -sha256 \
+    -key "$CERTS_DIR/$cn.key" \
+    -subj "/CN=$cn" \
+    -out "$CERTS_DIR/$cn.csr"
+
+  cat > "$CERTS_DIR/$cn.ext" <<EOF
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=clientAuth
+EOF
+
+  openssl x509 -req -sha256 -days "$DAYS" \
+    -in "$CERTS_DIR/$cn.csr" \
+    -CA "$CERTS_DIR/ca.crt" -CAkey "$CERTS_DIR/ca.key" -CAcreateserial \
+    -extfile "$CERTS_DIR/$cn.ext" \
+    -out "$CERTS_DIR/$cn.crt"
+  chmod 644 "$CERTS_DIR/$cn.crt"
+  rm -f "$CERTS_DIR/$cn.csr" "$CERTS_DIR/$cn.ext"
+}
+
+echo "3/5 Genero certificato client backend (CN=backend)..."
+gen_client_cert "backend"
+
+echo "4/5 Genero certificati client gateway (CN=gw-01, CN=gw-02)..."
+gen_client_cert "gw-01"
+gen_client_cert "gw-02"
+
+echo "5/5 Imposto permessi di lettura per il container Mosquitto..."
+docker run --rm --entrypoint sh \
+  -v "$CERTS_DIR:/c" \
+  eclipse-mosquitto:2.1.2-alpine -c '
+    chown mosquitto:mosquitto /c/server.key /c/server.crt /c/ca.crt &&
+    chmod 0600 /c/server.key &&
+    chmod 0644 /c/server.crt /c/ca.crt'
+
+rm -f "$CERTS_DIR/ca.srl"
+
+echo "PKI mTLS pronta in $CERTS_DIR (SAN server: $SAN_LIST)."
+echo "Avvia Mosquitto con mTLS:"
+echo "  docker compose -f docker-compose.yml -f docker-compose.mtls.yml up -d"

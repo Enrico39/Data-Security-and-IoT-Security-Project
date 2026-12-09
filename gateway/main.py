@@ -49,6 +49,10 @@ def main() -> int:
         username=cfg.mqtt_username,
         password=cfg.mqtt_password,
         enabled=cfg.mqtt_enabled,
+        tls_enabled=cfg.mqtt_tls_enabled,
+        ca_cert=cfg.mqtt_ca_cert,
+        client_cert=cfg.mqtt_client_cert,
+        client_key=cfg.mqtt_client_key,
     )
 
     controller: GatewayController

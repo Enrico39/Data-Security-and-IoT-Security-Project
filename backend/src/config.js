@@ -112,12 +112,30 @@ export function loadConfig(env) {
     };
   }
 
+  // Configurazione mTLS facoltativa per MQTT (obbligatoria se MQTT_URL usa mqtts://).
+  const tlsVars = [env.MQTT_CA_CERT, env.MQTT_CLIENT_CERT, env.MQTT_CLIENT_KEY];
+  const anyTlsVar = tlsVars.some((v) => v !== undefined && v !== '');
+  const isMqtts = env.MQTT_URL.startsWith('mqtts://');
+  let mqttTls = null;
+  if (isMqtts || anyTlsVar) {
+    const missingTls = ['MQTT_CA_CERT', 'MQTT_CLIENT_CERT', 'MQTT_CLIENT_KEY'].filter((k) => !env[k]);
+    if (missingTls.length > 0) {
+      throw new Error(`MQTT TLS richiede nel file .env: ${missingTls.join(', ')}`);
+    }
+    mqttTls = {
+      caPath: env.MQTT_CA_CERT,
+      certPath: env.MQTT_CLIENT_CERT,
+      keyPath: env.MQTT_CLIENT_KEY,
+    };
+  }
+
   return {
     mongo: { uri, dbName: env.MONGO_APP_DB },
     mqtt: {
       url: env.MQTT_URL,
       username: env.MQTT_BACKEND_USER,
       password: env.MQTT_BACKEND_PASSWORD,
+      tls: mqttTls,
     },
     gatewayKeysFile: env.GATEWAY_KEYS_FILE
       ?? fileURLToPath(new URL('../config/gateways.json', import.meta.url)),

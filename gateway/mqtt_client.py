@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import ssl
 import threading
+from pathlib import Path
 
 from db import GatewayStore
 
@@ -23,6 +25,10 @@ class MqttSync:
         username: str,
         password: str,
         enabled: bool = True,
+        tls_enabled: bool = False,
+        ca_cert: Path | None = None,
+        client_cert: Path | None = None,
+        client_key: Path | None = None,
     ) -> None:
         self._store = store
         self._gateway_id = gateway_id
@@ -44,7 +50,19 @@ class MqttSync:
             client_id=gateway_id,
             protocol=mqtt.MQTTv5,
         )
-        client.username_pw_set(username, password)
+        if tls_enabled:
+            if not (ca_cert and client_cert and client_key):
+                raise ValueError("mTLS richiede ca_cert, client_cert e client_key")
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+            ctx.verify_mode = ssl.CERT_REQUIRED
+            ctx.check_hostname = True
+            ctx.load_verify_locations(cafile=str(ca_cert))
+            ctx.load_cert_chain(certfile=str(client_cert), keyfile=str(client_key))
+            client.tls_set_context(ctx)
+            log.info("MQTT configurato con TLS 1.3 + mTLS (client cert=%s)", client_cert.name)
+        elif username and password:
+            client.username_pw_set(username, password)
         client.on_connect = self._on_connect
         client.on_disconnect = self._on_disconnect
         client.on_message = self._on_message

@@ -20,11 +20,11 @@ Stato aggiornato al **9 dicembre 2026**.
 
 ---
 
-## 2. Cifratura del canale MQTT con TLS 1.3 e mTLS (Priorità alta — condivisa)
+## 2. Cifratura del canale MQTT con TLS 1.3 e mTLS (Completata il 9 dicembre 2026)
 
-- [ ] **Generare CA locale e certificati ECDSA** per broker Mosquitto, gateway (`CN = gw-01`) e backend.
-- [ ] **Abilitare mTLS su Mosquitto** e configurare `tls_set(...)` in `gateway/mqtt_client.py` (oltre al client MQTT del backend).
-- [ ] **Verificare i casi di rifiuto:** connessione senza certificato client, certificato di CA sconosciuta, pubblicazione su topic di un altro gateway.
+- [x] **Generare CA locale e certificati ECDSA** (`backend/scripts/setup-mtls.sh`, esclusi da Git in `backend/infra/mosquitto/certs/`) per broker Mosquitto, backend (`CN = backend`) e gateway (`CN = gw-01`, `CN = gw-02`).
+- [x] **Abilitare mTLS su Mosquitto** (`mosquitto-mtls.conf` + `docker-compose.mtls.yml`, porta `8883`, `tls_version tlsv1.3`, `require_certificate true`, `use_identity_as_username true`) e configurare TLS 1.3 mTLS in `backend/src/index.js` e `gateway/mqtt_client.py`.
+- [x] **Verificare i casi di rifiuto e prova dal vivo su Pi `gw-02`:** confermati rifiuto senza certificato client (`alert 116`), rifiuto CA sconosciuta (`alert 48`), rifiuto ACL cross-gateway (`Not authorized`) e traffico live `gw-02` + `ac-backend` in `TLSv1.3` (`TLS_AES_256_GCM_SHA384`) senza tunnel SSH.
 
 **Perché serve:** oggi Mosquitto gira in chiaro su `localhost`; mTLS è il livello che garantisce la **cifratura in transito** e l'autenticazione reciproca forte tra gateway e broker (requisito sia di IoT Security sia di Sicurezza dei Dati).
 

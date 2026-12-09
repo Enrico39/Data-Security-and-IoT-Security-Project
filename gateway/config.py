@@ -45,6 +45,10 @@ class GatewayConfig:
     mqtt_port: int
     mqtt_username: str
     mqtt_password: str
+    mqtt_tls_enabled: bool = False
+    mqtt_ca_cert: Path | None = None
+    mqtt_client_cert: Path | None = None
+    mqtt_client_key: Path | None = None
 
 
 def load_config(env_file: Path | None = None) -> GatewayConfig:
@@ -67,8 +71,25 @@ def load_config(env_file: Path | None = None) -> GatewayConfig:
     mqtt_port = int(os.environ.get("MQTT_PORT", "1884"))
     mqtt_username = os.environ.get("MQTT_USERNAME", "").strip()
     mqtt_password = os.environ.get("MQTT_PASSWORD", "").strip()
+    mqtt_tls_enabled = _parse_bool(os.environ.get("MQTT_TLS_ENABLED"), default=False)
 
-    if mqtt_enabled and (not mqtt_username or not mqtt_password or mqtt_password == "CHANGE_ME"):
+    def _opt_path(var_name: str) -> Path | None:
+        raw = os.environ.get(var_name, "").strip()
+        if not raw:
+            return None
+        p = Path(raw)
+        return p if p.is_absolute() else BASE_DIR / p
+
+    mqtt_ca_cert = _opt_path("MQTT_CA_CERT")
+    mqtt_client_cert = _opt_path("MQTT_CLIENT_CERT")
+    mqtt_client_key = _opt_path("MQTT_CLIENT_KEY")
+
+    if mqtt_enabled and mqtt_tls_enabled:
+        if not (mqtt_ca_cert and mqtt_client_cert and mqtt_client_key):
+            raise ValueError(
+                "MQTT_TLS_ENABLED=true richiede MQTT_CA_CERT, MQTT_CLIENT_CERT e MQTT_CLIENT_KEY in .env"
+            )
+    elif mqtt_enabled and (not mqtt_username or not mqtt_password or mqtt_password == "CHANGE_ME"):
         raise ValueError(
             "MQTT_ENABLED=true ma mancano MQTT_USERNAME o MQTT_PASSWORD validi in .env"
         )
@@ -91,4 +112,8 @@ def load_config(env_file: Path | None = None) -> GatewayConfig:
         mqtt_port=mqtt_port,
         mqtt_username=mqtt_username,
         mqtt_password=mqtt_password,
+        mqtt_tls_enabled=mqtt_tls_enabled,
+        mqtt_ca_cert=mqtt_ca_cert,
+        mqtt_client_cert=mqtt_client_cert,
+        mqtt_client_key=mqtt_client_key,
     )

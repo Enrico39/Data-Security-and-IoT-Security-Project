@@ -1,0 +1,18 @@
+# Override Docker Compose per abilitare MQTT su TLS 1.3 con mTLS (porta 8883).
+#
+# Prima di usarlo generare i certificati locali con:
+#   bash scripts/setup-mtls.sh <IP_LAN_DEL_PC>
+#
+# Avvio:
+#   docker compose -f docker-compose.yml -f docker-compose.mtls.yml up -d
+services:
+  mosquitto:
+    ports:
+      - "127.0.0.1:1884:1883"
+      - "8883:8883"
+    volumes:
+      - ./infra/mosquitto/mosquitto-mtls.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./infra/mosquitto/acl:/mosquitto/config/acl:ro
+      - ./infra/mosquitto/passwd:/mosquitto/config/passwd:ro
+      - ./infra/mosquitto/certs:/mosquitto/certs:ro
+      - mosquitto-data:/mosquitto/data

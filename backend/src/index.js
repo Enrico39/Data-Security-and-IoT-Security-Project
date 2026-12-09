@@ -20,6 +20,7 @@
  * l'ancoraggio è attivo, Besu in funzione.
  */
 
+import { readFileSync } from 'node:fs';
 import mqtt from 'mqtt';
 
 import { PinFailureDetector } from './alerts.js';
@@ -127,7 +128,7 @@ async function main() {
     log('warn', 'ancoraggio disattivato: ANCHOR_ADDRESS assente in .env');
   }
 
-  const client = await mqtt.connectAsync(config.mqtt.url, {
+  const mqttOptions = {
     username: config.mqtt.username,
     password: config.mqtt.password,
     clientId: 'ac-backend',
@@ -136,7 +137,15 @@ async function main() {
     // messaggi QoS 1 e li consegna alla riconnessione.
     clean: false,
     properties: { sessionExpiryInterval: 7 * 24 * 3600 },
-  });
+  };
+  if (config.mqtt.tls) {
+    mqttOptions.ca = readFileSync(config.mqtt.tls.caPath);
+    mqttOptions.cert = readFileSync(config.mqtt.tls.certPath);
+    mqttOptions.key = readFileSync(config.mqtt.tls.keyPath);
+    mqttOptions.rejectUnauthorized = true;
+    mqttOptions.minVersion = 'TLSv1.3';
+  }
+  const client = await mqtt.connectAsync(config.mqtt.url, mqttOptions);
   await client.subscribeAsync(EVENTS_SUBSCRIPTION, { qos: 1 });
   log('info', 'connesso al broker MQTT', { subscription: EVENTS_SUBSCRIPTION });
 
