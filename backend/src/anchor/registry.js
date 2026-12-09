@@ -19,6 +19,7 @@ const AUDIT_ANCHOR_ABI = [
   'function nextBatchId() view returns (uint64)',
   'function getBatch(uint64 batchId) view returns (tuple(bytes32 commitment, uint64 windowId, uint64 anchoredAt, uint64 erasedAt, uint8 status))',
   'function anchorBatch(uint64 batchId, bytes32 commitment, uint64 windowId)',
+  'function eraseBatch(uint64 batchId)',
   'function notifyAccess(uint64 batchId, bytes32 purpose, bytes32 actorRole)',
 ];
 
@@ -49,6 +50,7 @@ export const BATCH_STATUS = { 0: 'none', 1: 'active', 2: 'erased' };
  * @property {() => Promise<bigint>} nextBatchId
  * @property {(batchId: bigint) => Promise<OnChainBatch>} getBatch
  * @property {(batchId: bigint, commitment: string, windowId: bigint) => Promise<TxReceipt>} anchorBatch
+ * @property {(batchId: bigint) => Promise<TxReceipt>} eraseBatch
  * @property {(batchId: bigint, purpose: string, actorRole: string) => Promise<TxReceipt>} notifyAccess
  */
 
@@ -124,6 +126,16 @@ export class BesuAnchorRegistry {
    */
   async anchorBatch(batchId, commitment, windowId) {
     return this.#send('anchorBatch', [batchId, commitment, windowId]);
+  }
+
+  /**
+   * Dichiara cancellato un lotto: da chiamare solo dopo aver eliminato
+   * eventi e nonce dal database.
+   * @param {bigint} batchId
+   * @returns {Promise<TxReceipt>}
+   */
+  async eraseBatch(batchId) {
+    return this.#send('eraseBatch', [batchId]);
   }
 
   /**

@@ -26,8 +26,9 @@
  *   presenti (0 se manca il primo).
  *
  * Gli archivi implementano anche le funzioni per i lotti descritte in
- * src/anchor/anchorer.js (BatchStore) e quelle per le prove di inclusione
- * (findEvent, batchByWindow).
+ * src/anchor/anchorer.js (BatchStore), quelle per la cancellazione a scadenza
+ * (src/anchor/retention.js) e quelle per le prove di inclusione (findEvent,
+ * batchByWindow).
  */
 
 /** @implements {EventStore} */
@@ -128,5 +129,48 @@ export class MemoryEventStore {
   async batchByWindow(windowId) {
     const b = [...this.batches.values()].find((x) => x.windowId === windowId);
     return b ? structuredClone(b) : null;
+  }
+
+  /**
+   * Lotti ancorati o in cancellazione con finestra non successiva a maxWindowId.
+   * @param {number} maxWindowId
+   * @param {number} limit
+   */
+  async batchesDueForErasure(maxWindowId, limit) {
+    return [...this.batches.values()]
+      .filter((b) => ['anchored', 'erasing'].includes(b.status) && b.windowId <= maxWindowId)
+      .sort((a, b) => a.batchId - b.batchId)
+      .slice(0, limit)
+      .map((b) => structuredClone(b));
+  }
+
+  /**
+   * Cancella gli eventi del lotto e i suoi dati ricollegabili (nonce, radice,
+   * numero di eventi); il lotto passa a `erasing`.
+   * @returns {Promise<number>} Eventi cancellati.
+   */
+  async eraseBatchData(batchId, from, to) {
+    let deleted = 0;
+    for (const [id, e] of this.events) {
+      if (e.batchId === batchId && e.receivedAt >= from && e.receivedAt < to) {
+        this.events.delete(id);
+        deleted += 1;
+      }
+    }
+    const batch = this.batches.get(batchId);
+    Object.assign(batch, { status: 'erasing', nonce: null, root: null, eventCount: null });
+    return deleted;
+  }
+
+  /** Segna il lotto come dichiarato cancellato nel registro. */
+  async markBatchErased(batchId, { txHash, blockNumber, erasedAt }) {
+    Object.assign(this.batches.get(batchId), {
+      status: 'erased', eraseTxHash: txHash, eraseBlockNumber: blockNumber, erasedAt,
+    });
+  }
+
+  /** Numero di eventi non ancorati ricevuti prima dell'istante indicato. */
+  async countUnanchoredReceivedBefore(cutoff) {
+    return [...this.events.values()].filter((e) => e.batchId === null && e.receivedAt < cutoff).length;
   }
 }

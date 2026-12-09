@@ -10,6 +10,8 @@
  * Se in .env è presente ANCHOR_ADDRESS, il backend forma anche i lotti di
  * eventi per finestre temporali e ne registra i commitment sul contratto
  * AuditAnchor della rete Besu (src/anchor/anchorer.js, event-schema.md §8).
+ * Se è presente anche RETENTION_SECONDS, cancella i lotti scaduti e lo
+ * dichiara nel registro (src/anchor/retention.js, §8.4).
  *
  * Avvio: `npm start` dalla cartella backend/, con Mosquitto, MongoDB e, se
  * l'ancoraggio è attivo, Besu in funzione.
@@ -19,6 +21,7 @@ import mqtt from 'mqtt';
 
 import { BatchAnchorer } from './anchor/anchorer.js';
 import { BesuAnchorRegistry } from './anchor/registry.js';
+import { RetentionManager } from './anchor/retention.js';
 import { loadConfig } from './config.js';
 import { ingestMessage } from './ingest.js';
 import { loadGatewayKeys } from './signature.js';
@@ -68,7 +71,9 @@ async function main() {
   const { store, client: mongoClient } = await MongoEventStore.connect(config.mongo.uri, config.mongo.dbName);
   log('info', 'connesso a MongoDB', { db: config.mongo.dbName, gateway_keys: keys.size });
 
-  // Ancoraggio dei lotti: un giro subito e poi a intervalli regolari.
+  // Ancoraggio e cancellazione dei lotti: un giro subito e poi a intervalli
+  // regolari. Nello stesso giro la cancellazione segue l'ancoraggio, così le
+  // due attività non lavorano mai contemporaneamente.
   let anchorTimer = null;
   let anchorRun = Promise.resolve();
   if (config.anchor) {
@@ -83,8 +88,25 @@ async function main() {
       publisher: registry.publisherAddress,
       window_seconds: windowSeconds,
     });
+
+    let retention = null;
+    if (config.retentionMs) {
+      retention = new RetentionManager({
+        store, registry, windowMs: anchorer.windowMs, retentionMs: config.retentionMs, log,
+      });
+      log('info', 'cancellazione a scadenza attiva', { retention_seconds: config.retentionMs / 1000 });
+    } else {
+      log('warn', 'cancellazione a scadenza disattivata: RETENTION_SECONDS assente in .env');
+    }
+
+    let busy = false;
     const tick = () => {
-      if (!anchorer.running) anchorRun = anchorer.runOnce();
+      if (busy) return;
+      busy = true;
+      anchorRun = (async () => {
+        await anchorer.runOnce();
+        if (retention) await retention.runOnce();
+      })().finally(() => { busy = false; });
     };
     tick();
     anchorTimer = setInterval(tick, ANCHOR_INTERVAL_MS);

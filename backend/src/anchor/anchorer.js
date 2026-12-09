@@ -29,11 +29,12 @@ export class AnchorConflictError extends Error {}
  * @typedef {object} BatchRecord
  * @property {number} batchId - Identificativo nel registro.
  * @property {number} windowId - Indice della finestra temporale.
- * @property {string} nonce - 32 byte esadecimali, solo off-chain.
- * @property {string} root - Radice di Merkle esadecimale.
- * @property {number} eventCount - Numero di eventi.
+ * @property {string|null} nonce - 32 byte esadecimali, solo off-chain;
+ *           null dopo la cancellazione a scadenza.
+ * @property {string|null} root - Radice di Merkle esadecimale; null dopo la cancellazione.
+ * @property {number|null} eventCount - Numero di eventi; null dopo la cancellazione.
  * @property {string} commitment - Commitment con prefisso 0x.
- * @property {'pending'|'anchored'} status
+ * @property {'pending'|'anchored'|'erasing'|'erased'} status
  * @property {Date} createdAt
  * @property {string|null} [txHash]
  * @property {number|null} [blockNumber]

@@ -28,6 +28,8 @@ const REQUIRED = [
  * @property {number} maxClockSkewMs - Anticipo massimo ammesso per l'istante di un evento.
  * @property {{ rpcUrl: string, publisherKey: string, address: string } | null} anchor
  *   Collegamento al contratto AuditAnchor; null se l'ancoraggio è disattivato.
+ * @property {number|null} retentionMs - Periodo di conservazione degli eventi;
+ *   null se la cancellazione a scadenza è disattivata.
  */
 
 /** Variabili richieste quando l'ancoraggio è attivo (ANCHOR_ADDRESS presente). */
@@ -70,6 +72,18 @@ export function loadConfig(env) {
     };
   }
 
+  // Periodo di conservazione in secondi: la cancellazione agisce sui lotti
+  // ancorati, quindi richiede l'ancoraggio attivo.
+  let retentionMs = null;
+  if (env.RETENTION_SECONDS !== undefined && env.RETENTION_SECONDS !== '') {
+    const seconds = Number(env.RETENTION_SECONDS);
+    if (!Number.isSafeInteger(seconds) || seconds <= 0) {
+      throw new Error('RETENTION_SECONDS deve essere un numero intero di secondi maggiore di zero');
+    }
+    if (!anchor) throw new Error('RETENTION_SECONDS richiede l\'ancoraggio attivo (ANCHOR_ADDRESS)');
+    retentionMs = seconds * 1000;
+  }
+
   return {
     mongo: { uri, dbName: env.MONGO_APP_DB },
     mqtt: {
@@ -81,5 +95,6 @@ export function loadConfig(env) {
       ?? fileURLToPath(new URL('../config/gateways.json', import.meta.url)),
     maxClockSkewMs: 2 * 60 * 1000,
     anchor,
+    retentionMs,
   };
 }

@@ -10,7 +10,9 @@
  *   mancano eventi, cioè il valore confermato al gateway.
  * - `batches`: un documento per lotto (src/anchor/anchorer.js), con radice,
  *   commitment, stato dell'ancoraggio e nonce. Il nonce è il segreto che
- *   permette di collegare il commitment on-chain agli eventi: resta solo qui.
+ *   permette di collegare il commitment on-chain agli eventi: resta solo qui
+ *   e si cancella, insieme agli eventi, alla scadenza della conservazione
+ *   (src/anchor/retention.js).
  */
 
 import { MongoClient } from 'mongodb';
@@ -174,6 +176,49 @@ export class MongoEventStore {
     const doc = await this.batches.findOne({ window_id: windowId });
     return doc ? fromBatchDoc(doc) : null;
   }
+
+  /**
+   * Lotti ancorati o in cancellazione con finestra non successiva a maxWindowId.
+   * @param {number} maxWindowId
+   * @param {number} limit
+   * @returns {Promise<import('../anchor/anchorer.js').BatchRecord[]>}
+   */
+  async batchesDueForErasure(maxWindowId, limit) {
+    const docs = await this.batches
+      .find({ status: { $in: ['anchored', 'erasing'] }, window_id: { $lte: maxWindowId } })
+      .sort({ batch_id: 1 })
+      .limit(limit)
+      .toArray();
+    return docs.map(fromBatchDoc);
+  }
+
+  /**
+   * Cancella gli eventi del lotto e i suoi dati ricollegabili (nonce, radice,
+   * numero di eventi); il lotto passa a `erasing`. Si può ripetere senza
+   * effetti se il processo si interrompe a metà.
+   * @returns {Promise<number>} Eventi cancellati.
+   */
+  async eraseBatchData(batchId, from, to) {
+    const res = await this.events.deleteMany({ batch_id: batchId, received_at: { $gte: from, $lt: to } });
+    await this.batches.updateOne(
+      { batch_id: batchId },
+      { $set: { status: 'erasing', data_erased_at: new Date() }, $unset: { nonce: '', root: '', event_count: '' } },
+    );
+    return res.deletedCount;
+  }
+
+  /** Segna il lotto come dichiarato cancellato nel registro. */
+  async markBatchErased(batchId, { txHash, blockNumber, erasedAt }) {
+    await this.batches.updateOne(
+      { batch_id: batchId },
+      { $set: { status: 'erased', erase_tx_hash: txHash, erase_block_number: blockNumber, erased_at: erasedAt } },
+    );
+  }
+
+  /** Numero di eventi non ancorati ricevuti prima dell'istante indicato. */
+  async countUnanchoredReceivedBefore(cutoff) {
+    return this.events.countDocuments({ batch_id: null, received_at: { $lt: cutoff } });
+  }
 }
 
 /**
@@ -182,17 +227,19 @@ export class MongoEventStore {
  * @returns {import('../anchor/anchorer.js').BatchRecord}
  */
 function fromBatchDoc(d) {
+  // nonce, radice e numero di eventi mancano dopo la cancellazione a scadenza.
   return {
     batchId: d.batch_id,
     windowId: d.window_id,
-    nonce: d.nonce,
-    root: d.root,
-    eventCount: d.event_count,
+    nonce: d.nonce ?? null,
+    root: d.root ?? null,
+    eventCount: d.event_count ?? null,
     commitment: d.commitment,
     status: d.status,
     createdAt: d.created_at,
     txHash: d.tx_hash,
     blockNumber: d.block_number,
     anchoredAt: d.anchored_at,
+    erasedAt: d.erased_at ?? null,
   };
 }

@@ -254,7 +254,7 @@ Senza il nonce il commitment non si può ricollegare agli eventi, nemmeno da chi
 
 ### 8.4 Conservazione e cancellazione
 
-Allo scadere del periodo di conservazione, da fissare nel registro dei trattamenti, il backend cancella gli eventi del lotto **e il nonce**, poi chiama `eraseBatch(batchId)`. Il commitment resta sulla catena come traccia tecnica, ormai priva di capacità identificativa. Il registro attesta da quale momento il lotto non è più trattabile.
+Allo scadere del periodo di conservazione (`RETENTION_SECONDS`, da fissare nel registro dei trattamenti), il backend cancella gli eventi del lotto **e il nonce**, poi chiama `eraseBatch(batchId)`. L'ordine è vincolante: il registro non deve mai dichiarare cancellato un lotto i cui dati esistono ancora. Implementazione in `backend/src/anchor/retention.js`. Il commitment resta sulla catena come traccia tecnica, ormai priva di capacità identificativa. Il registro attesta da quale momento il lotto non è più trattabile.
 
 ### 8.5 Registro degli accessi
 
@@ -276,6 +276,6 @@ Restano aperti:
 1. **Conservazione delle chiavi sul Pi:** chiave di firma ECDSA e `K_pseud` su file con permessi ristretti, oppure su un secure element (es. ATECC608)? Il limite va dichiarato.
 2. **Enrollment:** badge e PIN (verificatore Argon2id) si registrano localmente sul Pi; al backend arrivano solo pseudonimo e ruolo?
 3. **Più terminali:** uno o più terminali per gateway nella demo?
-4. **Parametri:** durata delle finestre (§8.1), periodo di conservazione dei lotti (§8.4), validità della policy, tolleranza sull'orario.
+4. **Parametri:** durata delle finestre (§8.1; 60 secondi in sviluppo e demo, un'ora proposta per l'esercizio), periodo di conservazione dei lotti (§8.4; 5 minuti in demo, valore di esercizio da motivare nel registro dei trattamenti), validità della policy, tolleranza sull'orario.
 5. **Prestazioni sul Pi Zero W:** tempi di firma ECDSA, canonicalizzazione e Argon2id da misurare sull'hardware reale.
 6. **Challenge del badge fallita:** il terminale segnala `BADGE_FAIL` senza un UID affidabile, quindi non c'è uno pseudonimo da registrare. Serve un evento di sistema (per esempio `BADGE_REJECTED`, senza `subject`) per contare i tentativi con carte incompatibili o clonate male?

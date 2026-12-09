@@ -39,7 +39,9 @@ import { batchCommitment, inclusionProof, leafHash, merkleRoot, rootFromInclusio
  */
 export async function buildEventProof(store, windowMs, gatewayId, seq) {
   const event = await store.findEvent(gatewayId, seq);
-  if (!event) throw new Error(`evento ${gatewayId}/${seq} non trovato`);
+  if (!event) {
+    throw new Error(`evento ${gatewayId}/${seq} non trovato (inesistente o cancellato alla scadenza della conservazione)`);
+  }
   const windowId = Math.floor(event.receivedAt.getTime() / windowMs);
   const batch = await store.batchByWindow(windowId);
   if (!batch || batch.status !== 'anchored') throw new Error(`evento ${gatewayId}/${seq} non ancora ancorato`);

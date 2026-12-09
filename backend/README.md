@@ -17,6 +17,7 @@ backend/
 │   ├── anchor/
 │   │   ├── merkle.js         albero di Merkle RFC 6962, prove di inclusione e commitment (§8.2)
 │   │   ├── anchorer.js       lotti per finestre temporali e ancoraggio con ripresa dopo interruzioni (§8.1)
+│   │   ├── retention.js      cancellazione dei lotti scaduti: prima i dati, poi eraseBatch (§8.4)
 │   │   ├── registry.js       collegamento al contratto AuditAnchor con l'account publisher (ethers.js)
 │   │   └── proof.js          prova di inclusione di un singolo evento e sua verifica (§8.3)
 │   └── store/
@@ -65,6 +66,19 @@ Comportamenti previsti:
 - **Incoerenze.** Se il registro contiene per lo stesso lotto un commitment diverso, o si aspetta un altro identificativo, l'ancoraggio si **ferma** con un errore nel log. Succede per esempio se qualcuno scrive nel registro con lo stesso account o se il database è stato azzerato. Il backend non prova a correggere da solo: serve un intervento.
 - **Privilegio minimo.** Il backend usa solo la chiave del publisher (`BESU_PUBLISHER_PRIVATE_KEY`) e all'avvio controlla che abbia `PUBLISHER_ROLE`. Non legge la chiave dell'amministratore, quindi non può cambiare ruoli né finalità del registro.
 - **Riservatezza del nonce.** Il nonce resta solo in MongoDB e non compare nei log né nell'output degli script.
+
+## Cancellazione a scadenza
+
+Si attiva quando in `.env` è presente `RETENTION_SECONDS`, il periodo di conservazione in secondi. Richiede l'ancoraggio attivo. Un lotto scade quando la sua finestra si è chiusa da più di quel periodo. Nello stesso giro dell'ancoraggio, `retention.js` tratta ogni lotto scaduto in due passi, sempre in questo ordine:
+
+1. **Cancellazione off-chain:** dal database si eliminano gli eventi del lotto e, dal documento del lotto, nonce, radice e numero di eventi. Il lotto passa a `erasing`.
+2. **Dichiarazione on-chain:** il backend chiama `eraseBatch` e il lotto passa a `erased`.
+
+Il registro quindi non dichiara mai cancellato un lotto i cui dati esistono ancora. Se il backend si ferma fra i due passi, al riavvio completa il lotto `erasing`; se il contratto lo risulta già cancellato, non invia una seconda transazione.
+
+Dopo la cancellazione restano solo identificativo, finestra, commitment e gli estremi delle transazioni. Senza il nonce il commitment non è più ricollegabile ad alcun dato (Lezione 10, slide 465–466). Si cancellano anche i lotti vuoti, così lo stato nel registro è uniforme. I lotti non ancorati non vengono toccati e gli eventi scaduti che contengono sono segnalati nel log (vedi "Limiti noti").
+
+In sviluppo e demo si usa `RETENTION_SECONDS=300` (5 minuti). Il valore per l'esercizio va motivato nel registro dei trattamenti.
 
 **Prova di inclusione di un evento** (con backend, MongoDB e Besu attivi):
 
@@ -244,5 +258,6 @@ Eseguita il 25/11/2026 con Mosquitto 2.1.2, MongoDB 8.0.38 e i vettori di `docs/
 | Controllo della policy | Il controllo di `policy_version` e `policy_hash` contro le versioni emesse (§7, punto 7) non è ancora attivo: la distribuzione firmata della policy non è implementata. | Da aggiungere insieme alla pubblicazione della policy e al contratto `PolicyRegistry`. |
 | Un solo validatore Besu | La rete della demo ha un solo nodo validatore: se si ferma, non si producono blocchi. QBFT tollera guasti o comportamenti malevoli solo con almeno 4 validatori. | Sufficiente per dimostrare permissioning e ancoraggio sul PC di sviluppo. In un consorzio reale ogni organizzazione gestirebbe almeno un validatore, in UE. |
 | Chiavi degli account Besu in `.env` | Amministratore e publisher hanno chiavi software nello stesso file, sul PC di sviluppo. | In produzione la chiave di amministrazione starebbe fuori dal server del backend e quella del publisher in un modulo hardware (HSM). |
+| Eventi scaduti non ancorati | La cancellazione a scadenza agisce solo sui lotti ancorati. Se l'ancoraggio si ferma per un'incoerenza, gli eventi delle finestre non ancorate restano nel database anche dopo la scadenza. | Il backend lo segnala nel log ("eventi scaduti non cancellabili perché non ancorati"): l'incoerenza va risolta comunque, e poi la cancellazione riprende da sola. |
 | Lotti non ancora registrati | Gli eventi della finestra in corso, più il margine di 5 secondi, sono protetti solo dalla firma del gateway e dal database finché il lotto non è ancorato. | Con finestre da un'ora la finestra di esposizione è al massimo di circa un'ora; in demo di circa un minuto. |
 | Compatibilità di MongoDB con il kernel | Le note di rilascio di MongoDB 8.0 segnalano crash all'avvio con i kernel Linux dalla 6.19 alla 7.0.13. Il kernel WSL in uso è il 6.18. | Verificare `uname -r` dopo gli aggiornamenti di WSL. |

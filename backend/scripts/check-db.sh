@@ -24,7 +24,7 @@ d.events.find().sort({ gateway_id: 1, seq: 1 }).forEach((e) =>
 print("indici:", d.events.getIndexes().map((i) => i.name).join(", "));
 d.gateway_state.find({}, { _id: 0, gateway_id: 1, acked_up_to: 1 }).forEach((s) => print("stato:", JSON.stringify(s)));
 const withEvents = d.batches.countDocuments({ event_count: { $gt: 0 } });
-print("lotti:", d.batches.countDocuments(), `(con eventi: ${withEvents}, in sospeso: ${d.batches.countDocuments({ status: "pending" })})`);
+print("lotti:", d.batches.countDocuments(), `(con eventi: ${withEvents}, in sospeso: ${d.batches.countDocuments({ status: "pending" })}, cancellati: ${d.batches.countDocuments({ status: "erased" })})`);
 d.batches.find({ event_count: { $gt: 0 } }, { _id: 0, nonce: 0 }).sort({ batch_id: -1 }).limit(5).forEach((b) =>
   print("  ", "lotto", b.batch_id, "finestra", b.window_id, "eventi", b.event_count, b.status, "blocco", b.block_number));
 try {
