@@ -6,6 +6,12 @@
       "keys": [
         { "kid": "gw-test-01-k1", "public_key_file": "../../docs/test-vectors/public_key.pem" }
       ]
+    },
+    {
+      "gateway_id": "gw-01",
+      "keys": [
+        { "kid": "gw-01-k1", "public_key_file": "keys/gw-01.pem" }
+      ]
     }
   ]
 }
