@@ -1,22 +1,20 @@
 # TODO — Attività rimanenti per completare il progetto
 
-Stato aggiornato al **2 dicembre 2026**.
+Stato aggiornato al **9 dicembre 2026**.
 
 ## Già completato e collaudato
 
-- **Terminale Arduino Uno (`firmware/terminal_2fa/`):** lettura badge MIFARE Classic con challenge Crypto1 settore 1, tastierino 3×4, OLED mascherato, LED bicolore su D5/D6, zeroization RAM di PIN e UID, protocollo seriale con `READY` periodico e timeout separato (`WaitingResult` 6 s). Collaudato su banco reale ([cablaggio e verbale](docs/hardware/current_wiring.md)).
-- **Gateway Raspberry Pi Zero W (`gateway/`):** servizio Python con SQLite (`WAL`), `Argon2id` (`19 MiB, t=2, p=1`, ~2,0 s reali), backoff progressivo sui tentativi PIN, pseudonimizzazione `HMAC-SHA256`, policy locale (ruolo, turno, revoca, scadenza), firma `ECDSA P-256` (`RFC 8785`, ~200 ms reali), coda offline, client MQTT pronto e script `setup_pi.sh`. **Scenari 1 (in turno) e 2 (fuori turno) verificati dal vivo sull'hardware.**
-- **Backend e Blockchain (`backend/`, `blockchain/` — parte di Raffaele):** Mosquitto + MongoDB + Besu permissioned (QBFT) in Docker, validazione schema e verifica firma `ECDSA P-256`, deduplicazione e `acked_up_to`, contratto `AuditAnchor` con commitment GDPR, cancellazione (`eraseBatch`) e accessi con finalità (`notifyAccess`).
+- **Terminale Arduino Uno (`firmware/terminal_2fa/`):** lettura badge MIFARE Classic con challenge Crypto1 settore 1, tastierino 3×4, OLED mascherato, LED bicolore su D5/D6, zeroization RAM di PIN e UID, protocollo seriale con `READY` periodico e timeout separato (`WaitingResult` 6 s). Collaudato su banco reale ([cablaggio e verbale](docs/hardware/current_wiring.md)). Aggiornato il messaggio `ERRORE LETTURA` / `RIPROVA` per errori RF transitori (da ricaricare sull'Uno).
+- **Gateway Raspberry Pi Zero W (`gateway/`):** servizio Python con SQLite (`WAL`), `Argon2id` (`19 MiB, t=2, p=1`, ~2,0 s reali), backoff progressivo sui tentativi PIN, pseudonimizzazione `HMAC-SHA256`, policy locale (ruolo, turno, revoca, scadenza), firma `ECDSA P-256` (`RFC 8785`, ~200 ms reali), coda offline, client MQTT e script `setup_pi.sh`.
+- **Backend e Blockchain (`backend/`, `blockchain/` — parte di Raffaele):** Mosquitto + MongoDB + Besu permissioned (QBFT) in Docker, validazione schema e verifica firma `ECDSA P-256`, deduplicazione e `acked_up_to`, ancoraggio automatico dei lotti con albero di Merkle (`RFC 6962`), prova di inclusione (`npm run prove`), cancellazione a scadenza (`RETENTION_SECONDS`), allarme PIN errati ripetuti (`PIN_FAILURE_BURST`), contratto `AuditAnchor`.
+- **Integrazione end-to-end hardware → Besu (`gw-02`, 9 dicembre 2026):** tutti e **3 gli scenari dimostrativi** (in turno, fuori turno, offline + sincronizzazione) e l'**allarme `PIN_FAILURE_BURST`** sono stati collaudati dal vivo su hardware reale fino all'ancoraggio su Besu e alla verifica `npm run prove --tamper` ([verbale completo](docs/prove-integrazione-2026-12-09.md)). Chiavi pubbliche registrate per `gw-01` (Gabriel) e `gw-02` (Enrico).
 
 ---
 
-## 1. Integrazione Pi ↔ Backend e Scenario 3 (Priorità alta — condivisa)
+## 1. Integrazione Pi ↔ Backend e Scenario 3 (Completata il 9 dicembre 2026)
 
-- [ ] **Registrare la chiave pubblica del Raspberry Pi nel backend** (`gateway/data/public_key.pem`, `gw-01` / `gw-01-k1` in `backend/config/gateways.json`) e configurare l'utente MQTT `gw-01` sul broker.
-- [ ] **Collaudare dal vivo lo Scenario 3 (offline → riconnessione → sincronizzazione):**
-  1. Spegnere il Wi-Fi sul Pi ed eseguire un accesso valido (`online: false`, evento firmato in coda SQLite).
-  2. Riattivare il Wi-Fi (o il tunnel SSH verso il PC).
-  3. Verificare che il backend riceva l'evento via MQTT `QoS 1`, ne verifichi la firma `ECDSA P-256`, lo salvi in MongoDB senza duplicati e pubblichi `acked_up_to`, svuotando la coda sul Pi.
+- [x] **Registrare la chiave pubblica del Raspberry Pi nel backend** (`gw-01` / `gw-01-k1` di Gabriel e `gw-02` / `gw-02-k1` di Enrico in `backend/config/gateways.json`) e configurare l'utente MQTT dedicato sul broker.
+- [x] **Collaudare dal vivo lo Scenario 3 (offline → riconnessione → sincronizzazione):** verificato su `gw-02` con coda offline (`online: false`), riconnessione automatica via tunnel SSH, svuotamento coda dopo `acked_up_to` e verifica della prova di inclusione su Besu ([verbale](docs/prove-integrazione-2026-12-09.md)).
 
 **Perché serve:** chiude il terzo scenario dimostrativo concordato e prova l'interoperabilità reale tra il servizio Python sul Pi Zero W e il backend Node.js.
 

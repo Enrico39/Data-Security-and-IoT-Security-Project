@@ -125,18 +125,40 @@ void pollSerial() {
   }
 }
 
+bool isReadError(MFRC522::StatusCode status) {
+  return status == MFRC522::STATUS_TIMEOUT
+      || status == MFRC522::STATUS_COLLISION
+      || status == MFRC522::STATUS_CRC_WRONG;
+}
+
 void pollBadge() {
-  if (!reader.PICC_IsNewCardPresent() || reader.PICC_Select(&reader.uid) != MFRC522::STATUS_OK) return;
+  if (!reader.PICC_IsNewCardPresent()) return;
+  const MFRC522::StatusCode selectStatus = reader.PICC_Select(&reader.uid);
+  if (selectStatus != MFRC522::STATUS_OK) {
+    reader.PICC_HaltA();
+    reader.PCD_StopCrypto1();
+    clearUid();
+    if (isReadError(selectStatus)) screen("ERRORE LETTURA", "RIPROVA");
+    return;
+  }
   const byte size = reader.uid.size;
-  MFRC522::MIFARE_Key demoKey;
-  memset(demoKey.keyByte, 0xFF, sizeof(demoKey.keyByte));  // Chiave A pubblica del banco.
-  const bool authenticated = (size == 4 || size == 7 || size == 10)
-      && reader.PICC_GetType(reader.uid.sak) == MFRC522::PICC_TYPE_MIFARE_1K
-      && reader.PCD_Authenticate(MFRC522::PICC_CMD_MF_AUTH_KEY_A, 4, &demoKey,
-                                 &reader.uid) == MFRC522::STATUS_OK;
+  const bool validCard = (size == 4 || size == 7 || size == 10)
+      && reader.PICC_GetType(reader.uid.sak) == MFRC522::PICC_TYPE_MIFARE_1K;
+  MFRC522::StatusCode authStatus = MFRC522::STATUS_ERROR;
+  if (validCard) {
+    MFRC522::MIFARE_Key demoKey;
+    memset(demoKey.keyByte, 0xFF, sizeof(demoKey.keyByte));  // Chiave A pubblica del banco.
+    authStatus = reader.PCD_Authenticate(MFRC522::PICC_CMD_MF_AUTH_KEY_A, 4,
+                                         &demoKey, &reader.uid);
+  }
   reader.PICC_HaltA();
   reader.PCD_StopCrypto1();
-  if (!authenticated) {
+  if (validCard && isReadError(authStatus)) {
+    clearUid();
+    screen("ERRORE LETTURA", "RIPROVA");
+    return;
+  }
+  if (!validCard || authStatus != MFRC522::STATUS_OK) {
     emitMessage(F("BADGE_FAIL"));
     finish("BADGE NON ACCETTATO", LedRed);
     return;
