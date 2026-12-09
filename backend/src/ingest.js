@@ -9,7 +9,9 @@
  *  4. firma;
  *  5. istante non nel futuro oltre la tolleranza;
  *  6. archiviazione idempotente: un duplicato identico è accettato senza
- *     effetti, un duplicato con contenuto diverso è un'anomalia;
+ *     effetti, un duplicato con contenuto diverso è un'anomalia; un evento
+ *     già confermato che non è più nel database è stato cancellato alla
+ *     scadenza della conservazione e viene rifiutato (replay);
  *  7. calcolo del numero progressivo fino al quale non mancano eventi,
  *     da confermare al gateway (§5.1).
  *
@@ -117,7 +119,20 @@ export async function ingestMessage(message, deps) {
     return { status: 'rejected', reason: 'istante dell\'evento nel futuro', gatewayId, seq: event.seq };
   }
 
-  // 6. Archiviazione idempotente.
+  // 6. Archiviazione idempotente. Un evento con seq già confermato deve essere
+  //    nel database: se manca, è stato cancellato alla scadenza della
+  //    conservazione e una nuova copia è un replay, da non salvare. Si
+  //    ripete la conferma, così un gateway che non l'aveva ricevuta svuota la coda.
+  const confirmed = await store.ackedUpTo(gatewayId);
+  if (event.seq <= confirmed && !(await store.findEvent(gatewayId, event.seq))) {
+    return {
+      status: 'rejected',
+      reason: 'evento già confermato e cancellato alla scadenza: possibile replay',
+      gatewayId,
+      seq: event.seq,
+      ackedUpTo: confirmed,
+    };
+  }
   const outcome = await store.insertEvent({
     gatewayId,
     seq: event.seq,

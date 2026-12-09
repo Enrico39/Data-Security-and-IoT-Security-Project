@@ -209,7 +209,7 @@ Per ogni evento ricevuto, nell'ordine:
 1. **Schema:** campi obbligatori presenti e dei tipi previsti; `v` supportata.
 2. **Mittente:** `gateway_id` nell'evento uguale a quello del topic.
 3. **Firma:** `kid` noto e associato a quel `gateway_id`; firma valida sulla forma canonica.
-4. **Duplicati:** se `(gateway_id, seq)` è già presente con lo stesso contenuto, si scarta senza errore e si riconferma l'ack; se è presente con contenuto **diverso**, è un'anomalia grave da segnalare.
+4. **Duplicati:** se `(gateway_id, seq)` è già presente con lo stesso contenuto, si scarta senza errore e si riconferma l'ack; se è presente con contenuto **diverso**, è un'anomalia grave da segnalare. Se `seq` è già stato confermato ma l'evento non è più presente, perché cancellato alla scadenza della conservazione (§8.4), una nuova copia è un **replay**: si rifiuta e si riconferma l'ack.
 5. **Buchi:** se `seq` salta dei valori, l'evento si accetta ma il buco viene segnalato finché non arrivano i mancanti.
 6. **Tempo:** `ts` non può essere nel futuro oltre una tolleranza (es. 2 minuti). Gli eventi `online: false` possono essere vecchi.
 7. **Policy:** `(policy_version, policy_hash)` deve corrispondere a una versione emessa.

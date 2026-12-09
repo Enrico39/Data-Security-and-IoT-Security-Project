@@ -24,6 +24,10 @@
  * @property {(gatewayId: string) => Promise<number>} advanceContiguous
  *   Restituisce il massimo n tale che gli eventi 1..n del gateway siano tutti
  *   presenti (0 se manca il primo).
+ * @property {(gatewayId: string) => Promise<number>} ackedUpTo
+ *   Ultimo progressivo confermato al gateway, senza ricalcolarlo (0 se nessuno).
+ * @property {(gatewayId: string, seq: number) => Promise<object|null>} findEvent
+ *   Evento archiviato, o null.
  *
  * Gli archivi implementano anche le funzioni per i lotti descritte in
  * src/anchor/anchorer.js (BatchStore), quelle per la cancellazione a scadenza
@@ -117,6 +121,11 @@ export class MemoryEventStore {
       }
     }
     return marked;
+  }
+
+  /** Ultimo progressivo confermato al gateway (0 se nessuno). */
+  async ackedUpTo(gatewayId) {
+    return this.contiguous.get(gatewayId) ?? 0;
   }
 
   /** Evento archiviato, o null. */
