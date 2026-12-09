@@ -85,7 +85,7 @@ L'evento viaggia come JSON UTF-8, in una busta che separa il contenuto dalla fir
 
 `BADGE_UNKNOWN`, `BADGE_REVOKED`, `PIN_WRONG`, `PIN_LOCKED`, `OUT_OF_SHIFT`, `ROLE_NOT_ALLOWED`, `POLICY_EXPIRED`, `TIMEOUT`, `CANCELLED` (l'utente ha annullato con `*`).
 
-`PIN_LOCKED` indica che l'operatore è nel periodo di blocco dopo troppi PIN errati consecutivi, secondo la [politica dei tentativi del servizio Pi](../firmware/terminal_2fa/README.md#politica-proposta-per-il-servizio-pi). In questo caso il PIN non viene chiesto e `factors.pin` vale `skipped`.
+`PIN_LOCKED` indica che l'operatore è nel periodo di blocco dopo troppi PIN errati consecutivi, secondo la [politica dei tentativi del gateway](../gateway/README.md#caratteristiche-di-sicurezza-implementate): blocco progressivo, persistito in SQLite. In questo caso il PIN non viene chiesto e `factors.pin` vale `skipped`.
 
 ### 2.3 Esiti dei fattori per caso
 
@@ -250,11 +250,11 @@ Senza il nonce il commitment non si può ricollegare agli eventi, nemmeno da chi
 ### 8.3 Verifica
 
 - **Lotto intero:** chi dispone di eventi e nonce, cioè il titolare o l'auditor autorizzato, ricalcola radice e commitment e li confronta con `getBatch(batchId)`.
-- **Singolo evento:** il backend fornisce la **prova di inclusione** (gli hash fratelli lungo il cammino) insieme a nonce, conteggio e finestra. Chi la riceve ricalcola il commitment senza vedere gli altri eventi del lotto.
+- **Singolo evento:** il backend fornisce la **prova di inclusione** (gli hash fratelli lungo il cammino) insieme a nonce, conteggio e finestra. Chi la riceve ricalcola il commitment senza vedere gli altri eventi del lotto. La sola prova di Merkle non fissa il numero di eventi del lotto: lo fissa il commitment, che lo contiene. Implementazione in `backend/src/anchor/proof.js`, dimostrazione con `npm run prove` (README del backend).
 
 ### 8.4 Conservazione e cancellazione
 
-Allo scadere del periodo di conservazione, da fissare nel registro dei trattamenti, il backend cancella gli eventi del lotto **e il nonce**, poi chiama `eraseBatch(batchId)`. Il commitment resta sulla catena come traccia tecnica, ormai priva di capacità identificativa. Il registro attesta da quale momento il lotto non è più trattabile.
+Allo scadere del periodo di conservazione (`RETENTION_SECONDS`, da fissare nel registro dei trattamenti), il backend cancella gli eventi del lotto **e il nonce**, poi chiama `eraseBatch(batchId)`. L'ordine è vincolante: il registro non deve mai dichiarare cancellato un lotto i cui dati esistono ancora. Implementazione in `backend/src/anchor/retention.js`. Il commitment resta sulla catena come traccia tecnica, ormai priva di capacità identificativa. Il registro attesta da quale momento il lotto non è più trattabile.
 
 ### 8.5 Registro degli accessi
 
@@ -276,6 +276,6 @@ Restano aperti:
 1. **Conservazione delle chiavi sul Pi:** chiave di firma ECDSA e `K_pseud` su file con permessi ristretti, oppure su un secure element (es. ATECC608)? Il limite va dichiarato.
 2. **Enrollment:** badge e PIN (verificatore Argon2id) si registrano localmente sul Pi; al backend arrivano solo pseudonimo e ruolo?
 3. **Più terminali:** uno o più terminali per gateway nella demo?
-4. **Parametri:** durata delle finestre (§8.1), periodo di conservazione dei lotti (§8.4), validità della policy, tolleranza sull'orario.
+4. **Parametri:** durata delle finestre (§8.1; 60 secondi in sviluppo e demo, un'ora proposta per l'esercizio), periodo di conservazione dei lotti (§8.4; 5 minuti in demo, valore di esercizio da motivare nel registro dei trattamenti), validità della policy, tolleranza sull'orario.
 5. **Prestazioni sul Pi Zero W:** tempi di firma ECDSA, canonicalizzazione e Argon2id da misurare sull'hardware reale.
 6. **Challenge del badge fallita:** il terminale segnala `BADGE_FAIL` senza un UID affidabile, quindi non c'è uno pseudonimo da registrare. Serve un evento di sistema (per esempio `BADGE_REJECTED`, senza `subject`) per contare i tentativi con carte incompatibili o clonate male?

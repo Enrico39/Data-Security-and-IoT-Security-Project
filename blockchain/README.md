@@ -66,10 +66,10 @@ Risultato atteso: `found 0 vulnerabilities` e `24 passing`. La prima esecuzione 
 **Installazione e collaudo su Besu**, con la rete avviata (README del backend, sezione "Prima configurazione"):
 
 ```bash
-(set -a; . ../backend/.env; set +a; npx hardhat run scripts/deploy-audit-anchor.ts --network besu)
+(set -a; . ../backend/.env; set +a; ANCHOR_WINDOW_SECONDS=60 npx hardhat run scripts/deploy-audit-anchor.ts --network besu)
 ```
 
-Lo script stampa l'indirizzo del contratto, da aggiungere a `backend/.env` come `ANCHOR_ADDRESS=...`. Poi:
+`ANCHOR_WINDOW_SECONDS=60` fissa finestre da un minuto, adatte a sviluppo e demo; senza, la durata è di un'ora. Lo script stampa l'indirizzo del contratto, da aggiungere a `backend/.env` come `ANCHOR_ADDRESS=...`. Poi, **solo su un contratto appena installato e prima di avviare il backend** (vedi il README del backend):
 
 ```bash
 (set -a; . ../backend/.env; set +a; npx hardhat run scripts/check-besu.ts --network besu)
