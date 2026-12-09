@@ -97,8 +97,11 @@ def canonical_sha256(value: Any) -> str:
 
 
 def sign_event(event: dict[str, Any], private_key: ec.EllipticCurvePrivateKey, kid: str) -> dict[str, Any]:
-    """Firma l'oggetto `event` e restituisce la busta conforme a docs/event-schema.md."""
-    der_sig = private_key.sign(canonical_bytes(event), ec.ECDSA(hashes.SHA256()))
+    """Firma l'oggetto `event` con ECDSA P-256 deterministico (RFC 6979) su RFC 8785."""
+    der_sig = private_key.sign(
+        canonical_bytes(event),
+        ec.ECDSA(hashes.SHA256(), deterministic_signing=True),
+    )
     return {
         "event": event,
         "sig": {

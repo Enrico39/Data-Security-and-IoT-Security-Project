@@ -268,6 +268,14 @@ class GatewayControllerTests(unittest.TestCase):
         self.assertEqual(self.ctrl.handle_line(f"BADGE_OK {sid} {self.demo_uid}"), f"DENY {sid}")
         self.assertEqual(self._last_event()["reason"], "BADGE_REVOKED")
 
+    def test_ecdsa_rfc6979_deterministic_signing(self) -> None:
+        from crypto_utils import sign_event
+
+        ev = {"v": 1, "gateway_id": "gw-01", "seq": 1, "type": "GATEWAY_STARTED"}
+        s1 = sign_event(ev, self.signing_key, "gw-01-k1")["sig"]["value"]
+        s2 = sign_event(ev, self.signing_key, "gw-01-k1")["sig"]["value"]
+        self.assertEqual(s1, s2)
+
 
 if __name__ == "__main__":
     unittest.main()
