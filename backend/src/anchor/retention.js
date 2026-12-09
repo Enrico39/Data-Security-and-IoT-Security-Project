@@ -18,6 +18,10 @@
  *
  * Si cancellano solo lotti già ancorati: gli eventi di un lotto in sospeso
  * restano finché l'ancoraggio non è completato.
+ *
+ * Nello stesso giro si cancellano gli allarmi (src/alerts.js) i cui eventi
+ * sono stati tutti ricevuti prima della fine dell'ultima finestra scaduta:
+ * un allarme non sopravvive agli eventi da cui deriva.
  */
 
 /** Stati del lotto nel database che la cancellazione può far avanzare. */
@@ -27,7 +31,8 @@ export class RetentionManager {
   /**
    * @param {object} options
    * @param {object} options.store - Archivio con batchesDueForErasure,
-   *        eraseBatchData, markBatchErased e countUnanchoredReceivedBefore.
+   *        eraseBatchData, markBatchErased, countUnanchoredReceivedBefore e
+   *        deleteAlertsReceivedBefore.
    * @param {import('./registry.js').AnchorRegistry} options.registry
    * @param {number} options.windowMs - Durata delle finestre in millisecondi.
    * @param {number} options.retentionMs - Periodo di conservazione in millisecondi.
@@ -89,6 +94,8 @@ export class RetentionManager {
         });
         erased += 1;
       }
+      const alertsDeleted = await this.store.deleteAlertsReceivedBefore(this.#expiredCutoff());
+      if (alertsDeleted > 0) this.log('info', 'allarmi scaduti cancellati', { alerts_deleted: alertsDeleted });
       await this.#warnUnanchored();
     } catch (err) {
       this.log('warn', 'cancellazione rimandata al prossimo giro', { error: err.message });
@@ -99,12 +106,20 @@ export class RetentionManager {
   }
 
   /**
+   * Fine dell'ultima finestra scaduta: ciò che è stato ricevuto prima è scaduto.
+   * @returns {Date}
+   */
+  #expiredCutoff() {
+    return new Date((this.lastExpiredWindow() + 1) * this.windowMs);
+  }
+
+  /**
    * Segnala, una volta per ogni variazione, gli eventi scaduti che non si
    * possono cancellare perché non appartengono a un lotto ancorato.
    * @returns {Promise<void>}
    */
   async #warnUnanchored() {
-    const cutoff = new Date((this.lastExpiredWindow() + 1) * this.windowMs);
+    const cutoff = this.#expiredCutoff();
     const count = await this.store.countUnanchoredReceivedBefore(cutoff);
     if (count > 0 && count !== this.lastUnanchoredWarning) {
       this.log('warn', 'eventi scaduti non cancellabili perché non ancorati', { count });

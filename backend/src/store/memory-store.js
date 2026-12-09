@@ -6,6 +6,8 @@
  * perdono alla chiusura del processo.
  */
 
+import { PIN_FAILURE_REASONS } from '../alerts.js';
+
 /**
  * Evento da archiviare.
  * @typedef {object} EventRecord
@@ -31,8 +33,9 @@
  *
  * Gli archivi implementano anche le funzioni per i lotti descritte in
  * src/anchor/anchorer.js (BatchStore), quelle per la cancellazione a scadenza
- * (src/anchor/retention.js) e quelle per le prove di inclusione (findEvent,
- * batchByWindow).
+ * (src/anchor/retention.js), quelle per le prove di inclusione (findEvent,
+ * batchByWindow) e quelle per gli allarmi (src/alerts.js: pinFailures,
+ * findAlertNear, saveAlert, deleteAlertsReceivedBefore).
  */
 
 /** @implements {EventStore} */
@@ -44,6 +47,8 @@ export class MemoryEventStore {
     this.contiguous = new Map();
     /** @type {Map<number, import('../anchor/anchorer.js').BatchRecord>} */
     this.batches = new Map();
+    /** @type {Map<string, import('../alerts.js').AlertRecord>} */
+    this.alerts = new Map();
   }
 
   /**
@@ -181,5 +186,54 @@ export class MemoryEventStore {
   /** Numero di eventi non ancorati ricevuti prima dell'istante indicato. */
   async countUnanchoredReceivedBefore(cutoff) {
     return [...this.events.values()].filter((e) => e.batchId === null && e.receivedAt < cutoff).length;
+  }
+
+  /**
+   * Tentativi di PIN falliti dello pseudonimo con ts in [fromTs, toTs],
+   * ordinati per ts.
+   * @param {string} subject
+   * @param {string} fromTs
+   * @param {string} toTs
+   * @returns {Promise<import('../alerts.js').PinFailure[]>}
+   */
+  async pinFailures(subject, fromTs, toTs) {
+    return [...this.events.values()]
+      .filter(({ envelope: { event: e } }) => e.subject === subject && e.type === 'ACCESS_DENIED'
+        && PIN_FAILURE_REASONS.includes(e.reason) && e.ts >= fromTs && e.ts <= toTs)
+      .map((r) => ({ gatewayId: r.gatewayId, seq: r.seq, ts: r.envelope.event.ts, receivedAt: r.receivedAt }))
+      .sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+  }
+
+  /**
+   * Allarme aperto più recente dello stesso tipo e pseudonimo che si
+   * sovrappone all'intervallo [fromTs, toTs], o null.
+   */
+  async findAlertNear(type, subject, fromTs, toTs) {
+    const found = [...this.alerts.values()]
+      .filter((a) => a.type === type && a.subject === subject && a.status === 'open'
+        && a.lastTs >= fromTs && a.firstTs <= toTs)
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    return found ? structuredClone(found) : null;
+  }
+
+  /** Crea o sostituisce un allarme. */
+  async saveAlert(alert) {
+    this.alerts.set(alert.alertId, structuredClone(alert));
+  }
+
+  /**
+   * Cancella gli allarmi i cui eventi sono stati tutti ricevuti prima
+   * dell'istante indicato.
+   * @returns {Promise<number>} Allarmi cancellati.
+   */
+  async deleteAlertsReceivedBefore(cutoff) {
+    let deleted = 0;
+    for (const [id, a] of this.alerts) {
+      if (a.lastReceivedAt < cutoff) {
+        this.alerts.delete(id);
+        deleted += 1;
+      }
+    }
+    return deleted;
   }
 }

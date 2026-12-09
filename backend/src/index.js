@@ -13,12 +13,16 @@
  * Se è presente anche RETENTION_SECONDS, cancella i lotti scaduti e lo
  * dichiara nel registro (src/anchor/retention.js, §8.4).
  *
+ * Ogni evento accettato passa anche al rilevatore di PIN errati ripetuti
+ * (src/alerts.js), che crea o estende un allarme nella collezione `alerts`.
+ *
  * Avvio: `npm start` dalla cartella backend/, con Mosquitto, MongoDB e, se
  * l'ancoraggio è attivo, Besu in funzione.
  */
 
 import mqtt from 'mqtt';
 
+import { PinFailureDetector } from './alerts.js';
 import { BatchAnchorer } from './anchor/anchorer.js';
 import { BesuAnchorRegistry } from './anchor/registry.js';
 import { RetentionManager } from './anchor/retention.js';
@@ -70,6 +74,11 @@ async function main() {
   const keys = loadGatewayKeys(config.gatewayKeysFile);
   const { store, client: mongoClient } = await MongoEventStore.connect(config.mongo.uri, config.mongo.dbName);
   log('info', 'connesso a MongoDB', { db: config.mongo.dbName, gateway_keys: keys.size });
+  const pinDetector = new PinFailureDetector({ store, ...config.pinAlert });
+  log('info', 'allarme PIN errati attivo', {
+    threshold: config.pinAlert.threshold,
+    window_seconds: config.pinAlert.windowMs / 1000,
+  });
 
   // Ancoraggio e cancellazione dei lotti: un giro subito e poi a intervalli
   // regolari. Nello stesso giro la cancellazione segue l'ancoraggio, così le
@@ -146,6 +155,20 @@ async function main() {
           gap: result.gap,
         });
         if (result.ackedUpTo !== undefined) await publishAck(client, result.gatewayId, result.ackedUpTo);
+        if (result.status === 'accepted') {
+          const alarm = await pinDetector.onAcceptedEvent(result.event, result.receivedAt);
+          // Nel log non compare lo pseudonimo: chi indaga lo legge
+          // dalla collezione alerts.
+          if (alarm) {
+            log('warn', alarm.created ? 'ALLARME: PIN errati ripetuti sullo stesso badge' : 'allarme PIN errati esteso', {
+              alert_id: alarm.alert.alertId,
+              attempts: alarm.alert.count,
+              gateways: [...new Set(alarm.alert.events.map((e) => e.gatewayId))],
+              first_ts: alarm.alert.firstTs,
+              last_ts: alarm.alert.lastTs,
+            });
+          }
+        }
       } catch (err) {
         log('error', 'errore durante l\'elaborazione', { topic, error: err.message });
       }

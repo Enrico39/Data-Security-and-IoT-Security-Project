@@ -13,9 +13,14 @@
  *   permette di collegare il commitment on-chain agli eventi: resta solo qui
  *   e si cancella, insieme agli eventi, alla scadenza della conservazione
  *   (src/anchor/retention.js).
+ * - `alerts`: allarmi di sicurezza (src/alerts.js), con lo pseudonimo
+ *   dell'operatore e i riferimenti agli eventi che li hanno generati. Si
+ *   cancellano insieme agli eventi alla scadenza della conservazione.
  */
 
 import { MongoClient } from 'mongodb';
+
+import { PIN_FAILURE_REASONS } from '../alerts.js';
 
 /** Codice di errore di MongoDB per violazione di un indice univoco. */
 const DUPLICATE_KEY = 11000;
@@ -29,6 +34,7 @@ export class MongoEventStore {
     this.events = db.collection('events');
     this.state = db.collection('gateway_state');
     this.batches = db.collection('batches');
+    this.alerts = db.collection('alerts');
   }
 
   /**
@@ -50,6 +56,15 @@ export class MongoEventStore {
     await store.events.createIndex({ received_at: 1 }, { name: 'received_at' });
     await store.batches.createIndex({ batch_id: 1 }, { unique: true, name: 'batch_id_unique' });
     await store.batches.createIndex({ window_id: 1 }, { unique: true, name: 'window_id_unique' });
+    // Ricerca dei tentativi di PIN falliti di uno pseudonimo: l'indice copre
+    // solo i dinieghi, che sono una piccola parte degli eventi.
+    await store.events.createIndex(
+      { 'envelope.event.subject': 1, 'envelope.event.ts': 1 },
+      { name: 'denied_subject_ts', partialFilterExpression: { 'envelope.event.type': 'ACCESS_DENIED' } },
+    );
+    await store.alerts.createIndex({ alert_id: 1 }, { unique: true, name: 'alert_id_unique' });
+    await store.alerts.createIndex({ type: 1, subject: 1, last_ts: 1 }, { name: 'type_subject_last_ts' });
+    await store.alerts.createIndex({ last_received_at: 1 }, { name: 'last_received_at' });
     return { store, client };
   }
 
@@ -225,6 +240,79 @@ export class MongoEventStore {
   async countUnanchoredReceivedBefore(cutoff) {
     return this.events.countDocuments({ batch_id: null, received_at: { $lt: cutoff } });
   }
+
+  /**
+   * Tentativi di PIN falliti dello pseudonimo con ts in [fromTs, toTs],
+   * ordinati per ts. I ts hanno formato fisso (§2), quindi il confronto fra
+   * stringhe equivale a quello fra istanti.
+   * @param {string} subject
+   * @param {string} fromTs
+   * @param {string} toTs
+   * @returns {Promise<import('../alerts.js').PinFailure[]>}
+   */
+  async pinFailures(subject, fromTs, toTs) {
+    const docs = await this.events
+      .find(
+        {
+          'envelope.event.type': 'ACCESS_DENIED',
+          'envelope.event.subject': subject,
+          'envelope.event.reason': { $in: PIN_FAILURE_REASONS },
+          'envelope.event.ts': { $gte: fromTs, $lte: toTs },
+        },
+        { projection: { _id: 0, gateway_id: 1, seq: 1, 'envelope.event.ts': 1, received_at: 1 } },
+      )
+      .sort({ 'envelope.event.ts': 1 })
+      .toArray();
+    return docs.map((d) => ({ gatewayId: d.gateway_id, seq: d.seq, ts: d.envelope.event.ts, receivedAt: d.received_at }));
+  }
+
+  /**
+   * Allarme aperto più recente dello stesso tipo e pseudonimo che si
+   * sovrappone all'intervallo [fromTs, toTs], o null.
+   * @returns {Promise<import('../alerts.js').AlertRecord|null>}
+   */
+  async findAlertNear(type, subject, fromTs, toTs) {
+    const d = await this.alerts.findOne(
+      { type, subject, status: 'open', last_ts: { $gte: fromTs }, first_ts: { $lte: toTs } },
+      { sort: { updated_at: -1 } },
+    );
+    return d ? fromAlertDoc(d) : null;
+  }
+
+  /**
+   * Crea o sostituisce un allarme.
+   * @param {import('../alerts.js').AlertRecord} a
+   */
+  async saveAlert(a) {
+    await this.alerts.replaceOne(
+      { alert_id: a.alertId },
+      {
+        alert_id: a.alertId,
+        type: a.type,
+        subject: a.subject,
+        status: a.status,
+        first_ts: a.firstTs,
+        last_ts: a.lastTs,
+        events: a.events.map((e) => ({ gateway_id: e.gatewayId, seq: e.seq, ts: e.ts })),
+        count: a.count,
+        created_at: a.createdAt,
+        updated_at: a.updatedAt,
+        last_received_at: a.lastReceivedAt,
+      },
+      { upsert: true },
+    );
+  }
+
+  /**
+   * Cancella gli allarmi i cui eventi sono stati tutti ricevuti prima
+   * dell'istante indicato.
+   * @param {Date} cutoff
+   * @returns {Promise<number>} Allarmi cancellati.
+   */
+  async deleteAlertsReceivedBefore(cutoff) {
+    const res = await this.alerts.deleteMany({ last_received_at: { $lt: cutoff } });
+    return res.deletedCount;
+  }
 }
 
 /**
@@ -247,5 +335,26 @@ function fromBatchDoc(d) {
     blockNumber: d.block_number,
     anchoredAt: d.anchored_at,
     erasedAt: d.erased_at ?? null,
+  };
+}
+
+/**
+ * Converte un documento della collezione `alerts` nel formato AlertRecord.
+ * @param {object} d
+ * @returns {import('../alerts.js').AlertRecord}
+ */
+function fromAlertDoc(d) {
+  return {
+    alertId: d.alert_id,
+    type: d.type,
+    subject: d.subject,
+    status: d.status,
+    firstTs: d.first_ts,
+    lastTs: d.last_ts,
+    events: d.events.map((e) => ({ gatewayId: e.gateway_id, seq: e.seq, ts: e.ts })),
+    count: d.count,
+    createdAt: d.created_at,
+    updatedAt: d.updated_at,
+    lastReceivedAt: d.last_received_at,
   };
 }

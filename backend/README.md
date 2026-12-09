@@ -14,6 +14,7 @@ backend/
 │   ├── signature.js          forma canonica RFC 8785 e verifica ECDSA P-256 (§4)
 │   ├── ingest.js             controlli di ricezione e archiviazione idempotente (§7)
 │   ├── index.js              collegamento a MQTT, MongoDB e Besu, conferme (§5.1), ancoraggio periodico
+│   ├── alerts.js             allarme per PIN errati ripetuti sullo stesso badge
 │   ├── anchor/
 │   │   ├── merkle.js         albero di Merkle RFC 6962, prove di inclusione e commitment (§8.2)
 │   │   ├── anchorer.js       lotti per finestre temporali e ancoraggio con ripresa dopo interruzioni (§8.1)
@@ -21,9 +22,10 @@ backend/
 │   │   ├── registry.js       collegamento al contratto AuditAnchor con l'account publisher (ethers.js)
 │   │   └── proof.js          prova di inclusione di un singolo evento e sua verifica (§8.3)
 │   └── store/
-│       ├── mongo-store.js    archivio MongoDB: eventi, conferme e lotti
+│       ├── mongo-store.js    archivio MongoDB: eventi, conferme, lotti e allarmi
 │       └── memory-store.js   archivio in memoria per i test
-├── test/                     test automatici (node:test)
+├── test/                     test automatici (node:test), senza servizi esterni
+├── test-mongo/               test d'integrazione su MongoDB, in un database temporaneo
 ├── scripts/
 │   ├── replay-vectors.js     gateway simulato: pubblica docs/test-vectors sul broker
 │   ├── check-db.sh           controllo del database con l'utente applicativo
@@ -48,6 +50,30 @@ backend/
 I messaggi sono elaborati uno alla volta nell'ordine di arrivo. La sessione MQTT del backend è persistente: con il backend spento il broker conserva i messaggi QoS 1 e li consegna alla riconnessione. I log sono righe JSON con identificativi tecnici ed esiti, senza lo pseudonimo dell'operatore.
 
 I numeri progressivi di ogni gateway partono da 1.
+
+## Allarme per PIN errati ripetuti
+
+Il gateway blocca un badge dopo 3 PIN errati consecutivi, ma il blocco è locale e silenzioso: nessuno ne viene avvisato, il contatore si azzera con un PIN corretto e ogni gateway ha il proprio. Il backend riceve gli eventi di tutti i gateway e può riconoscere uno schema che il singolo gateway non vede. È il caso tipico di un badge clonato o sottratto, usato da chi non conosce il PIN.
+
+**Regola.** `alerts.js` genera un allarme `PIN_FAILURE_BURST` quando lo stesso pseudonimo (`subject`) accumula almeno 3 dinieghi `PIN_WRONG` o `PIN_LOCKED` entro 10 minuti:
+
+- **Su qualsiasi gateway:** i tentativi su porte diverse si sommano.
+- **Anche con un PIN corretto in mezzo:** il conteggio non si azzera.
+- **In base all'istante dell'evento (`ts`)**, non a quello di ricezione: la regola vale anche per gli eventi che arrivano in ritardo dalla coda offline.
+- **Un allarme per raffica:** i tentativi successivi estendono l'allarme aperto invece di crearne di nuovi.
+- **Solo eventi nuovi:** le ritrasmissioni (duplicati) non vengono contate.
+
+Soglia e intervallo si possono cambiare in `.env` con `ALERT_PIN_FAILURES` e `ALERT_PIN_WINDOW_SECONDS`.
+
+**Dove finisce.** L'allarme viene salvato nella collezione `alerts` con lo pseudonimo e i riferimenti `(gateway_id, seq)` degli eventi coinvolti, perché l'auditor possa indagare. Il log del backend riporta solo identificativo dell'allarme, numero di tentativi, gateway coinvolti e intervallo, senza lo pseudonimo:
+
+```json
+{"level":"warn","msg":"ALLARME: PIN errati ripetuti sullo stesso badge","alert_id":"…","attempts":3,"gateways":["gw-01"],"first_ts":"…","last_ts":"…"}
+```
+
+**Conservazione.** Un allarme deriva dagli eventi e non deve sopravvivere loro. Quando la cancellazione a scadenza è attiva, gli allarmi i cui eventi sono tutti scaduti vengono cancellati nello stesso giro.
+
+La consultazione e la chiusura degli allarmi spettano alla dashboard dell'auditor, non ancora realizzata. Per ora si vedono con `bash scripts/check-db.sh`.
 
 ## Ancoraggio dei lotti
 
@@ -75,6 +101,8 @@ Si attiva quando in `.env` è presente `RETENTION_SECONDS`, il periodo di conser
 2. **Dichiarazione on-chain:** il backend chiama `eraseBatch` e il lotto passa a `erased`.
 
 Il registro quindi non dichiara mai cancellato un lotto i cui dati esistono ancora. Se il backend si ferma fra i due passi, al riavvio completa il lotto `erasing`; se il contratto lo risulta già cancellato, non invia una seconda transazione.
+
+Nello stesso giro si cancellano anche gli allarmi i cui eventi sono tutti scaduti.
 
 Dopo la cancellazione restano solo identificativo, finestra, commitment e gli estremi delle transazioni. Senza il nonce il commitment non è più ricollegabile ad alcun dato (Lezione 10, slide 465–466). Si cancellano anche i lotti vuoti, così lo stato nel registro è uniforme. I lotti non ancorati non vengono toccati e gli eventi scaduti che contengono sono segnalati nel log (vedi "Limiti noti").
 
@@ -180,6 +208,14 @@ npm test
 ```
 
 Risultato atteso: `found 0 vulnerabilities` e tutti i test superati.
+
+Con i servizi Docker avviati si può lanciare anche il test d'integrazione su MongoDB:
+
+```bash
+npm run test:mongo
+```
+
+Il test crea un database temporaneo con nome casuale, vi prova gli allarmi e lo elimina alla fine, senza toccare i dati del backend. Usa l'utente amministratore di MongoDB letto da `.env`, perché l'utente applicativo può lavorare solo sul proprio database.
 
 `package.json` contiene un `override`: `ethers` 6.17.0 richiede `ws` 8.21.0, che ha una vulnerabilità nota di gravità alta (GHSA-37g9-w4hg-h9qr, esaurimento della memoria). L'override impone `ws` 8.23.1, che la corregge. Il backend comunque non usa WebSocket verso Besu, solo HTTP.
 

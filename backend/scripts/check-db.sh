@@ -3,7 +3,7 @@
 #
 # Stampa il numero di eventi salvati e il loro elenco (senza lo pseudonimo
 # dell'operatore), gli indici, lo stato delle conferme, i lotti ancorati (senza
-# il nonce) e verifica che l'utente applicativo NON possa leggere il database
+# il nonce), gli allarmi (senza lo pseudonimo) e verifica che l'utente applicativo NON possa leggere il database
 # di amministrazione (minimo privilegio).
 # Le credenziali sono lette da .env e passate al container senza comparire a schermo.
 #
@@ -27,6 +27,10 @@ const withEvents = d.batches.countDocuments({ event_count: { $gt: 0 } });
 print("lotti:", d.batches.countDocuments(), `(con eventi: ${withEvents}, in sospeso: ${d.batches.countDocuments({ status: "pending" })}, cancellati: ${d.batches.countDocuments({ status: "erased" })})`);
 d.batches.find({ event_count: { $gt: 0 } }, { _id: 0, nonce: 0 }).sort({ batch_id: -1 }).limit(5).forEach((b) =>
   print("  ", "lotto", b.batch_id, "finestra", b.window_id, "eventi", b.event_count, b.status, "blocco", b.block_number));
+print("allarmi:", d.alerts.countDocuments(), `(aperti: ${d.alerts.countDocuments({ status: "open" })})`);
+d.alerts.find({}, { _id: 0, subject: 0 }).sort({ updated_at: -1 }).limit(5).forEach((a) =>
+  print("  ", a.type, "tentativi", a.count, "dal", a.first_ts, "al", a.last_ts,
+    "gateway", [...new Set(a.events.map((e) => e.gateway_id))].join(","), a.status));
 try {
   db.getSiblingDB("admin").getCollectionNames();
   print("accesso al database admin: CONSENTITO (problema!)");

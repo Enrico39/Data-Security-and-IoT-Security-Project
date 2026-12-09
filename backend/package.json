@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node --env-file=.env src/index.js",
     "test": "node --test test/*.test.js",
+    "test:mongo": "node --env-file=.env --test test-mongo/*.test.js",
     "replay": "node --env-file=.env scripts/replay-vectors.js",
     "prove": "node --env-file=.env scripts/prove-event.js"
   },

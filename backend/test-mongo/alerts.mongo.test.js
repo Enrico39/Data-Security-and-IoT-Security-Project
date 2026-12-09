@@ -1,0 +1,124 @@
+/**
+ * @file Test d'integrazione degli allarmi su un MongoDB reale.
+ *
+ * I test in test/ usano l'archivio in memoria; questo verifica le stesse
+ * operazioni sull'archivio MongoDB (query, indici, salvataggio e
+ * cancellazione degli allarmi).
+ *
+ * Non tocca i dati del backend: crea un database temporaneo con nome casuale
+ * e lo elimina alla fine. Per farlo usa l'utente amministratore di MongoDB,
+ * perché l'utente applicativo può lavorare solo sul proprio database. Le
+ * credenziali sono lette da .env e non vengono stampate.
+ *
+ * Uso, dalla cartella backend/ con MongoDB avviato: `npm run test:mongo`
+ */
+
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import { after, before, describe, it } from 'node:test';
+
+import { MongoClient } from 'mongodb';
+
+import { PinFailureDetector } from '../src/alerts.js';
+import { canonicalSha256 } from '../src/signature.js';
+import { MongoEventStore } from '../src/store/mongo-store.js';
+
+/** Pseudonimo fittizio, senza legame con persone reali. */
+const SUBJECT = createHash('sha256').update('operatore-fittizio-test-mongo').digest('hex');
+const T = Date.parse('2026-12-09T10:00:00.000Z');
+const MIN = 60_000;
+const RECEIVED = new Date('2026-12-09T12:00:00.000Z');
+
+/**
+ * Evento di diniego minimo: questo test prova l'archivio, non la firma, che
+ * è verificata dai test di test/.
+ */
+function denied(seq, minutes, reason = 'PIN_WRONG') {
+  return {
+    ctx: 'unisa-ac/event/v1',
+    v: 1,
+    gateway_id: 'gw-it',
+    terminal_id: 'term-01',
+    seq,
+    ts: new Date(T + minutes * MIN).toISOString(),
+    type: 'ACCESS_DENIED',
+    subject: SUBJECT,
+    factors: { badge: 'ok', pin: 'fail' },
+    reason,
+    policy_version: 1,
+    policy_hash: '0'.repeat(64),
+    online: true,
+  };
+}
+
+describe('allarmi su MongoDB', () => {
+  const dbName = `ac_it_${randomBytes(4).toString('hex')}`;
+  let client;
+  let store;
+  let detector;
+
+  before(async () => {
+    for (const name of ['MONGO_ROOT_USER', 'MONGO_ROOT_PASSWORD']) {
+      if (!process.env[name]) throw new Error(`manca ${name} nel file .env`);
+    }
+    const user = encodeURIComponent(process.env.MONGO_ROOT_USER);
+    const password = encodeURIComponent(process.env.MONGO_ROOT_PASSWORD);
+    const host = process.env.MONGO_HOST ?? '127.0.0.1:27018';
+    ({ store, client } = await MongoEventStore.connect(
+      `mongodb://${user}:${password}@${host}/${dbName}?authSource=admin`,
+      dbName,
+    ));
+    detector = new PinFailureDetector({ store, now: () => RECEIVED });
+  });
+
+  after(async () => {
+    if (client) {
+      await client.db(dbName).dropDatabase();
+      await client.close();
+    }
+  });
+
+  /** Salva un evento e lo passa al rilevatore, come fa il backend. */
+  async function receive(event) {
+    const outcome = await store.insertEvent({
+      gatewayId: event.gateway_id,
+      seq: event.seq,
+      envelope: { event, sig: { alg: 'ES256', kid: 'gw-it-k1', value: 'non-verificata' } },
+      eventSha256: canonicalSha256(event),
+      receivedAt: RECEIVED,
+    });
+    assert.equal(outcome, 'accepted');
+    return detector.onAcceptedEvent(event, RECEIVED);
+  }
+
+  it('crea l\'allarme al terzo PIN errato e lo estende al quarto', async () => {
+    assert.equal(await receive(denied(1, 0)), null);
+    assert.equal(await receive(denied(2, 2)), null);
+    const third = await receive(denied(3, 4));
+    assert.equal(third.created, true);
+    assert.equal(third.alert.count, 3);
+    const fourth = await receive(denied(4, 5, 'PIN_LOCKED'));
+    assert.equal(fourth.created, false);
+    assert.equal(fourth.alert.alertId, third.alert.alertId);
+    assert.equal(fourth.alert.count, 4);
+    assert.equal(await client.db(dbName).collection('alerts').countDocuments(), 1);
+  });
+
+  it('usa l\'indice parziale per cercare i tentativi falliti', async () => {
+    const plan = await client.db(dbName).collection('events')
+      .find({
+        'envelope.event.type': 'ACCESS_DENIED',
+        'envelope.event.subject': SUBJECT,
+        'envelope.event.reason': { $in: ['PIN_WRONG', 'PIN_LOCKED'] },
+        'envelope.event.ts': { $gte: new Date(T).toISOString(), $lte: new Date(T + 10 * MIN).toISOString() },
+      })
+      .explain('queryPlanner');
+    assert.match(JSON.stringify(plan.queryPlanner.winningPlan), /denied_subject_ts/);
+  });
+
+  it('cancella l\'allarme quando i suoi eventi sono scaduti', async () => {
+    assert.equal(await store.deleteAlertsReceivedBefore(RECEIVED), 0);
+    assert.equal(await store.deleteAlertsReceivedBefore(new Date(RECEIVED.getTime() + 1)), 1);
+    assert.equal(await client.db(dbName).collection('alerts').countDocuments(), 0);
+  });
+});

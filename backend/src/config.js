@@ -30,6 +30,8 @@ const REQUIRED = [
  *   Collegamento al contratto AuditAnchor; null se l'ancoraggio è disattivato.
  * @property {number|null} retentionMs - Periodo di conservazione degli eventi;
  *   null se la cancellazione a scadenza è disattivata.
+ * @property {{ threshold: number, windowMs: number }} pinAlert - Soglia e
+ *   intervallo dell'allarme per PIN errati ripetuti (src/alerts.js).
  */
 
 /** Variabili richieste quando l'ancoraggio è attivo (ANCHOR_ADDRESS presente). */
@@ -84,6 +86,16 @@ export function loadConfig(env) {
     retentionMs = seconds * 1000;
   }
 
+  // Allarme per PIN errati ripetuti: valori predefiniti 3 tentativi in 10
+  // minuti, come la soglia di blocco del gateway ma contati su tutti i
+  // gateway e senza azzerarsi con un PIN corretto. Non sono segreti, quindi
+  // un valore predefinito è ammesso.
+  const pinAlert = {
+    threshold: positiveInteger(env, 'ALERT_PIN_FAILURES', 3),
+    windowMs: positiveInteger(env, 'ALERT_PIN_WINDOW_SECONDS', 600) * 1000,
+  };
+  if (pinAlert.threshold < 2) throw new Error('ALERT_PIN_FAILURES deve essere almeno 2');
+
   return {
     mongo: { uri, dbName: env.MONGO_APP_DB },
     mqtt: {
@@ -96,5 +108,21 @@ export function loadConfig(env) {
     maxClockSkewMs: 2 * 60 * 1000,
     anchor,
     retentionMs,
+    pinAlert,
   };
+}
+
+/**
+ * Legge una variabile intera positiva, con valore predefinito se assente.
+ * @param {NodeJS.ProcessEnv} env
+ * @param {string} name
+ * @param {number} fallback
+ * @returns {number}
+ * @throws {Error} Se il valore presente non è un intero maggiore di zero.
+ */
+function positiveInteger(env, name, fallback) {
+  if (env[name] === undefined || env[name] === '') return fallback;
+  const value = Number(env[name]);
+  if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`${name} deve essere un numero intero maggiore di zero`);
+  return value;
 }

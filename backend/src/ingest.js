@@ -44,6 +44,9 @@ const SIG_FIELDS = ['alg', 'kid', 'value'];
  * @property {number} [seq] - Numero progressivo dell'evento, se leggibile.
  * @property {number} [ackedUpTo] - Progressivo da confermare al gateway.
  * @property {{ from: number, to: number }} [gap] - Eventi mancanti prima di questo.
+ * @property {object} [event] - Evento salvato, solo se accepted; serve agli
+ *   allarmi (src/alerts.js) e non va scritto nei log.
+ * @property {Date} [receivedAt] - Istante di ricezione, solo se accepted.
  */
 
 /**
@@ -156,8 +159,10 @@ export async function ingestMessage(message, deps) {
     seq: event.seq,
     ackedUpTo,
   };
-  if (outcome === 'accepted' && event.seq > ackedUpTo + 1) {
-    result.gap = { from: ackedUpTo + 1, to: event.seq - 1 };
+  if (outcome === 'accepted') {
+    result.event = event;
+    result.receivedAt = receivedAt;
+    if (event.seq > ackedUpTo + 1) result.gap = { from: ackedUpTo + 1, to: event.seq - 1 };
   }
   return result;
 }
