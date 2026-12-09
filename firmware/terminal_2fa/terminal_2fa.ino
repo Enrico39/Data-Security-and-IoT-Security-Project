@@ -10,6 +10,7 @@ const byte ledGreenPin = 6;
 const char keys[] = "123456789*0#";
 
 enum Phase { Offline, Badge, WaitingPin, Entering, WaitingResult, Result };
+enum LedState { LedOff, LedRed, LedGreen };
 Phase phase = Offline;
 char session[17], pinDigits[5], frame[32];
 byte count, used;
@@ -55,18 +56,18 @@ void emitMessage(const __FlashStringHelper* verb) {
   Serial.println(session);
 }
 
-void setLed(bool granted) {
-  digitalWrite(ledRedPin, granted ? LOW : HIGH);
-  digitalWrite(ledGreenPin, granted ? HIGH : LOW);
+void setLed(LedState state) {
+  digitalWrite(ledRedPin, state == LedRed ? HIGH : LOW);
+  digitalWrite(ledGreenPin, state == LedGreen ? HIGH : LOW);
 }
 
-void finish(const char* message, bool granted = false) {
+void finish(const char* message, LedState led = LedOff) {
   clearPin();
   clearUid();
   session[0] = 0;
   phase = Result;
   resultAt = millis();
-  setLed(granted);
+  setLed(led);
   screen(message);
 }
 
@@ -100,9 +101,9 @@ void receiveFrame() {
     phase = Entering;
     screen("INSERISCI PIN");
   } else if ((phase == WaitingPin || phase == WaitingResult) && strcmp(frame, "DENY") == 0) {
-    finish("ACCESSO NEGATO");
+    finish("ACCESSO NEGATO", LedRed);
   } else if (phase == WaitingResult && strcmp(frame, "ALLOW") == 0) {
-    finish("ACCESSO CONSENTITO", true);
+    finish("ACCESSO CONSENTITO", LedGreen);
   }
 }
 
@@ -137,7 +138,7 @@ void pollBadge() {
   reader.PCD_StopCrypto1();
   if (!authenticated) {
     emitMessage(F("BADGE_FAIL"));
-    finish("BADGE NON ACCETTATO");
+    finish("BADGE NON ACCETTATO", LedRed);
     return;
   }
   started = millis();
@@ -186,7 +187,7 @@ void pollKeypad() {
   else if (count < 4) pinDigits[count++] = key;
   else {
     emitMessage(F("CANCEL"));
-    finish("TROPPE CIFRE");
+    finish("TROPPE CIFRE", LedRed);
     return;
   }
   char mask[] = "****";
@@ -198,7 +199,7 @@ void setup() {
   Serial.begin(9600);
   pinMode(ledRedPin, OUTPUT);
   pinMode(ledGreenPin, OUTPUT);
-  setLed(false);
+  setLed(LedOff);
   for (byte col : cols) pinMode(col, INPUT_PULLUP);
   releaseBus();
   SPI.begin();
@@ -225,7 +226,7 @@ void loop() {
   }
   if (phase == Result && millis() - resultAt >= 5000UL) {
     phase = Offline;
-    setLed(false);
+    setLed(LedOff);
     screen("ATTESA PI");
     Serial.println(F("READY"));
     lastReadyAt = millis();
