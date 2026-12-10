@@ -5,12 +5,23 @@
 # Uso (dalla cartella backend/):
 #   bash scripts/setup-mtls.sh [IP_LAN_DEL_PC ...]
 #
-# Produce in backend/infra/mosquitto/certs/ (esclusa da Git):
-#   ca.crt / ca.key              CA locale (ECDSA P-256)
-#   server.crt / server.key      certificato del broker (SAN: localhost, 127.0.0.1 + IP LAN)
-#   backend.crt / backend.key    certificato client del backend (CN=backend)
-#   gw-01.crt / gw-01.key        certificato client del gateway gw-01 (CN=gw-01)
-#   gw-02.crt / gw-02.key        certificato client del gateway gw-02 (CN=gw-02)
+# Produce, in cartelle escluse da Git:
+#
+#   backend/infra/pki/ca.key       chiave privata della CA locale (ECDSA P-256).
+#                                  Serve solo a firmare i certificati: non viene
+#                                  mai montata in un container né copiata sul Pi.
+#
+#   backend/infra/mosquitto/certs/
+#     ca.crt                       certificato della CA (pubblico)
+#     server.crt / server.key      certificato del broker (SAN: localhost, 127.0.0.1 + IP LAN)
+#     backend.crt / backend.key    certificato client del backend (CN=backend)
+#     gw-01.crt / gw-01.key        certificato client del gateway gw-01 (CN=gw-01)
+#     gw-02.crt / gw-02.key        certificato client del gateway gw-02 (CN=gw-02)
+#
+# Nel container del broker vengono montati solo ca.crt, server.crt e
+# server.key (docker-compose.mtls.yml): una compromissione del broker non
+# espone né la chiave della CA né le chiavi dei client (separazione delle
+# chiavi, NIST SP 800-57 parte 1).
 #
 # Tutte le chiavi private hanno permessi ristretti; server.key è intestata
 # all'utente mosquitto nel container Docker per consentire la lettura sicura.
@@ -19,10 +30,17 @@ set -euo pipefail
 
 BACKEND_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CERTS_DIR="$BACKEND_DIR/infra/mosquitto/certs"
+PKI_DIR="$BACKEND_DIR/infra/pki"
+CA_KEY="$PKI_DIR/ca.key"
 DAYS=365
 
 umask 077
-mkdir -p "$CERTS_DIR"
+mkdir -p "$CERTS_DIR" "$PKI_DIR"
+chmod 700 "$PKI_DIR"
+
+# Una chiave della CA lasciata da una versione precedente dello script nella
+# cartella montata nel broker viene eliminata: la nuova CA la sostituisce.
+rm -f "$CERTS_DIR/ca.key"
 
 # Costruzione lista SAN per il certificato del broker.
 SAN_ENTRIES=("DNS:localhost" "IP:127.0.0.1")
@@ -41,9 +59,9 @@ gen_ec_key() {
 }
 
 echo "1/5 Genero CA locale ECDSA P-256..."
-gen_ec_key "$CERTS_DIR/ca.key"
+gen_ec_key "$CA_KEY"
 openssl req -x509 -new -sha256 -days "$DAYS" \
-  -key "$CERTS_DIR/ca.key" \
+  -key "$CA_KEY" \
   -subj "/CN=AccessControl-Local-CA/O=UniSA-IoT-DataSec" \
   -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
   -addext "keyUsage=critical,keyCertSign,cRLSign" \
@@ -66,7 +84,7 @@ EOF
 
 openssl x509 -req -sha256 -days "$DAYS" \
   -in "$CERTS_DIR/server.csr" \
-  -CA "$CERTS_DIR/ca.crt" -CAkey "$CERTS_DIR/ca.key" -CAcreateserial \
+  -CA "$CERTS_DIR/ca.crt" -CAkey "$CA_KEY" -CAcreateserial \
   -extfile "$CERTS_DIR/server.ext" \
   -out "$CERTS_DIR/server.crt"
 chmod 644 "$CERTS_DIR/server.crt"
@@ -88,7 +106,7 @@ EOF
 
   openssl x509 -req -sha256 -days "$DAYS" \
     -in "$CERTS_DIR/$cn.csr" \
-    -CA "$CERTS_DIR/ca.crt" -CAkey "$CERTS_DIR/ca.key" -CAcreateserial \
+    -CA "$CERTS_DIR/ca.crt" -CAkey "$CA_KEY" -CAcreateserial \
     -extfile "$CERTS_DIR/$cn.ext" \
     -out "$CERTS_DIR/$cn.crt"
   chmod 644 "$CERTS_DIR/$cn.crt"

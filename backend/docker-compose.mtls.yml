@@ -14,5 +14,9 @@ services:
       - ./infra/mosquitto/mosquitto-mtls.conf:/mosquitto/config/mosquitto.conf:ro
       - ./infra/mosquitto/acl:/mosquitto/config/acl:ro
       - ./infra/mosquitto/passwd:/mosquitto/config/passwd:ro
-      - ./infra/mosquitto/certs:/mosquitto/certs:ro
+      # Solo i tre file che servono al broker: niente chiave della CA
+      # (sta in infra/pki/) né chiavi private di backend e gateway.
+      - ./infra/mosquitto/certs/ca.crt:/mosquitto/certs/ca.crt:ro
+      - ./infra/mosquitto/certs/server.crt:/mosquitto/certs/server.crt:ro
+      - ./infra/mosquitto/certs/server.key:/mosquitto/certs/server.key:ro
       - mosquitto-data:/mosquitto/data

@@ -157,7 +157,13 @@ Le versioni delle immagini sono fissate: non si usa `latest`.
 - **Dati nei volumi Docker**, non nella cartella del progetto.
 - **Nessun avvio automatico** (`restart: "no"`).
 
-Il canale MQTT è per ora in chiaro, limitato a localhost. TLS 1.3 con autenticazione reciproca (mTLS) è previsto in una fase successiva.
+**MQTT con TLS 1.3 e autenticazione reciproca (mTLS).** Con `docker-compose.mtls.yml` il broker accetta i gateway solo sulla porta 8883, con un certificato firmato dalla CA locale; l'identità MQTT è il CN del certificato (`gw-01`, `gw-02`, `backend`). La PKI si genera con `bash scripts/setup-mtls.sh <IP_LAN_DEL_PC>`:
+
+- la **chiave privata della CA** sta in `infra/pki/ca.key`, serve solo a firmare i certificati e non viene mai montata in un container né copiata sul Pi;
+- nel container del broker vengono montati **solo** `ca.crt`, `server.crt` e `server.key`: una compromissione del broker non espone la chiave della CA né le chiavi private di backend e gateway (separazione delle chiavi, NIST SP 800-57 parte 1);
+- `infra/pki/` e `infra/mosquitto/certs/` sono escluse da Git.
+
+Senza l'override mTLS, il canale MQTT resta in chiaro e limitato a localhost, come nella configurazione di sviluppo.
 
 ## Prima configurazione
 
@@ -308,7 +314,7 @@ Eseguita il 25/11/2026 con Mosquitto 2.1.2, MongoDB 8.0.38 e i vettori di `docs/
 | Punto | Situazione | Motivazione e azione |
 |---|---|---|
 | Algoritmo degli hash MQTT | `mosquitto_passwd` 2.1 dichiara Argon2id come predefinito, ma l'immagine ufficiale `2.1.2-alpine` non lo supporta: con `-H argon2id` restituisce `Unable to hash password` e, senza `-H`, ripiega senza avvisi su PBKDF2-SHA512 con 1000 iterazioni. Si usa quindi `-H sha512-pbkdf2` in modo esplicito. | Le iterazioni proteggono soprattutto password scelte da persone. Qui le password sono casuali da 32 caratteri alfanumerici (circa 190 bit), non indovinabili per tentativi. Rigenerare con Argon2id quando l'immagine ufficiale lo supporterà. |
-| Permessi del file `acl` | Mosquitto avvisa che il file è leggibile da tutti e non appartiene all'utente `mosquitto`, e che versioni future lo rifiuteranno. | Il file non contiene segreti ed è versionato. La sistemazione dei permessi di tutti i file del broker è prevista con l'introduzione di mTLS. |
+| Permessi del file `acl` | Mosquitto avvisa che il file è leggibile da tutti e non appartiene all'utente `mosquitto`, e che versioni future lo rifiuteranno. | Il file non contiene segreti ed è versionato. Da sistemare insieme ai permessi degli altri file di configurazione del broker. |
 | Controllo della policy | Il controllo di `policy_version` e `policy_hash` contro le versioni emesse (§7, punto 7) non è ancora attivo: la distribuzione firmata della policy non è implementata. | Da aggiungere insieme alla pubblicazione della policy e al contratto `PolicyRegistry`. |
 | Un solo validatore Besu | La rete della demo ha un solo nodo validatore: se si ferma, non si producono blocchi. QBFT tollera guasti o comportamenti malevoli solo con almeno 4 validatori. | Sufficiente per dimostrare permissioning e ancoraggio sul PC di sviluppo. In un consorzio reale ogni organizzazione gestirebbe almeno un validatore, in UE. |
 | Chiavi degli account Besu in `.env` | Amministratore e publisher hanno chiavi software nello stesso file, sul PC di sviluppo. | In produzione la chiave di amministrazione starebbe fuori dal server del backend e quella del publisher in un modulo hardware (HSM). |
