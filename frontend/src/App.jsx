@@ -28,6 +28,16 @@ function formatFactors(factors) {
   return `badge ${sym(factors.badge)} · pin ${sym(factors.pin)}`;
 }
 
+/** Descrizione in italiano delle azioni del registro delle consultazioni. */
+const ACTION_LABELS = {
+  investigate_alert: 'Indagine su allarme',
+  prove_event: 'Verifica prova',
+  close_alert: 'Chiusura allarme',
+};
+
+/** Lunghezza minima della motivazione, uguale a quella controllata dal backend. */
+const NOTE_MIN = 10;
+
 function eventBadgeClass(type) {
   if (type === 'ACCESS_GRANTED') return 'badge badge-ok';
   if (type === 'ACCESS_DENIED') return 'badge badge-danger';
@@ -45,6 +55,7 @@ export default function App() {
   const [events, setEvents] = useState([]);
   const [batches, setBatches] = useState([]);
   const [alerts, setAlerts] = useState([]);
+  const [consultations, setConsultations] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [lastUpdated, setLastUpdated] = useState(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -56,6 +67,15 @@ export default function App() {
   const [proofState, setProofState] = useState({ loading: false, error: '', data: null, target: null });
   const dialogRef = useRef(null);
   const dialogTitleId = useId();
+
+  // Finestra per indagini e chiusure di allarmi: entrambe richiedono una motivazione.
+  const [reasonState, setReasonState] = useState({
+    mode: null, alertId: null, note: '', loading: false, error: '', result: null,
+  });
+  const reasonDialogRef = useRef(null);
+  const reasonTitleId = useId();
+  const reasonNoteId = useId();
+  const consultationsCaptionId = useId();
   const eventsCaptionId = useId();
   const batchesCaptionId = useId();
 
@@ -66,22 +86,25 @@ export default function App() {
     setEvents([]);
     setBatches([]);
     setAlerts([]);
+    setConsultations([]);
     setAuthError(msg);
   }, []);
 
   const refreshAll = useCallback(async () => {
     if (!token) return;
     try {
-      const [ov, ev, ba, al] = await Promise.all([
+      const [ov, ev, ba, al, co] = await Promise.all([
         api.overview(token),
         api.events(token, { gatewayId: gatewayFilter, type: typeFilter, limit: 100 }),
         api.batches(token, { onlyWithEvents, limit: 100 }),
         api.alerts(token, { status: 'all' }),
+        api.consultations(token, { limit: 100 }),
       ]);
       setOverview(ov);
       setEvents(ev.items || []);
       setBatches(ba.items || []);
       setAlerts(al.items || []);
+      setConsultations(co.items || []);
       setLoadError('');
       setLastUpdated(new Date());
     } catch (err) {
@@ -134,13 +157,43 @@ export default function App() {
     }
   }
 
-  async function handleCloseAlert(alertId) {
+  /** Apre la finestra della motivazione per un'indagine o una chiusura. */
+  function openReason(mode, alertId) {
+    setReasonState({ mode, alertId, note: '', loading: false, error: '', result: null });
+    if (reasonDialogRef.current && !reasonDialogRef.current.open) {
+      reasonDialogRef.current.showModal();
+    }
+  }
+
+  /**
+   * Invia la motivazione. L'indagine restituisce lo pseudonimo completo e gli
+   * eventi solo dopo che il backend ha registrato la consultazione su Besu.
+   */
+  async function handleReasonSubmit(e) {
+    e.preventDefault();
+    const note = reasonState.note.trim();
+    if (note.length < NOTE_MIN) {
+      setReasonState((st) => ({ ...st, error: `La motivazione deve avere almeno ${NOTE_MIN} caratteri.` }));
+      return;
+    }
+    setReasonState((st) => ({ ...st, loading: true, error: '' }));
     try {
-      await api.closeAlert(token, alertId);
+      if (reasonState.mode === 'investigate') {
+        const result = await api.investigateAlert(token, reasonState.alertId, note);
+        setReasonState((st) => ({ ...st, loading: false, result }));
+      } else {
+        await api.closeAlert(token, reasonState.alertId, note);
+        reasonDialogRef.current?.close();
+      }
       await refreshAll();
     } catch (err) {
-      setLoadError(err.message);
+      setReasonState((st) => ({ ...st, loading: false, error: err.message }));
     }
+  }
+
+  /** Alla chiusura della finestra si dimenticano motivazione e dati dell'indagine. */
+  function handleReasonDialogClose() {
+    setReasonState({ mode: null, alertId: null, note: '', loading: false, error: '', result: null });
   }
 
   if (!token) {
@@ -274,6 +327,15 @@ export default function App() {
           >
             Allarmi {openAlerts > 0 ? `(${openAlerts} aperti)` : `(${alerts.length})`}
           </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-consultations"
+            aria-selected={tab === 'consultations'}
+            onClick={() => setTab('consultations')}
+          >
+            Consultazioni ({consultations.length})
+          </button>
         </div>
 
         <section
@@ -351,9 +413,7 @@ export default function App() {
                       </td>
                       <td>{ev.reason || '—'}</td>
                       <td className="mono">{formatFactors(ev.factors)}</td>
-                      <td className="mono" title={ev.subject || ''}>
-                        {shortHex(ev.subject, 10, 4)}
-                      </td>
+                      <td className="mono">{ev.subject_hint || '—'}</td>
                       <td>
                         <span className={ev.online ? 'badge badge-ok' : 'badge badge-warn'}>
                           {ev.online ? 'Online' : 'Offline'}
@@ -488,31 +548,100 @@ export default function App() {
                       </span>
                       <strong className="alert-title">{al.type}</strong>
                     </div>
-                    {al.status === 'open' && (
+                    <div className="alert-actions">
                       <button
                         type="button"
-                        className="btn btn-small btn-danger"
-                        onClick={() => handleCloseAlert(al.alert_id)}
+                        className="btn btn-small"
+                        onClick={() => openReason('investigate', al.alert_id)}
                       >
-                        Chiudi allarme
+                        Indaga
                       </button>
-                    )}
+                      {al.status === 'open' && (
+                        <button
+                          type="button"
+                          className="btn btn-small btn-danger"
+                          onClick={() => openReason('close', al.alert_id)}
+                        >
+                          Chiudi allarme
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <p className="alert-meta">
                     <strong>{al.count} tentativi</strong> dal {fmtTime(al.first_ts)} al{' '}
                     {fmtTime(al.last_ts)}
                   </p>
                   <p className="alert-meta">
-                    Pseudonimo: <code title={al.subject}>{shortHex(al.subject, 16, 8)}</code>
+                    Pseudonimo: <code>{al.subject_hint || '—'}</code>{' '}
+                    <span className="muted">(completo solo con un'indagine motivata)</span>
                   </p>
                   <p className="alert-meta">
                     Eventi:{' '}
                     {al.events.map((e) => `${e.gateway_id}#${e.seq}`).join(', ')}
                   </p>
+                  {al.close_note && (
+                    <p className="alert-meta">
+                      Chiuso il {fmtTime(al.closed_at)}: {al.close_note}
+                    </p>
+                  )}
                 </article>
               ))}
             </div>
           )}
+        </section>
+
+        <section
+          role="tabpanel"
+          aria-labelledby="tab-consultations"
+          hidden={tab !== 'consultations'}
+          className="panel"
+        >
+          <div className="table-wrapper" role="region" aria-labelledby={consultationsCaptionId} tabIndex={0}>
+            <table className="events-table">
+              <caption id={consultationsCaptionId} className="sr-only">
+                Registro delle consultazioni: chi ha indagato, verificato o chiuso, con quale motivazione e in
+                quale blocco Besu è stata notificata la consultazione
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Istante</th>
+                  <th scope="col">Azione</th>
+                  <th scope="col">Oggetto</th>
+                  <th scope="col">Finalità / ruolo</th>
+                  <th scope="col">Motivazione</th>
+                  <th scope="col">Lotti</th>
+                  <th scope="col">Blocchi notifica</th>
+                </tr>
+              </thead>
+              <tbody>
+                {consultations.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="empty-cell">
+                      Nessuna consultazione registrata.
+                    </td>
+                  </tr>
+                ) : (
+                  consultations.map((c, idx) => (
+                    <tr key={`${c.at}-${idx}`}>
+                      <td>{fmtTime(c.at)}</td>
+                      <td>{ACTION_LABELS[c.action] || c.action}</td>
+                      <td className="mono">
+                        {c.alert_id ? `allarme ${shortHex(c.alert_id, 8, 4)}` : `${c.gateway_id} #${c.seq}`}
+                      </td>
+                      <td className="mono">
+                        {c.purpose} / {c.role}
+                      </td>
+                      <td>{c.note || '—'}</td>
+                      <td className="mono">{c.batches.length ? c.batches.map((b) => `#${b}`).join(', ') : '—'}</td>
+                      <td className="mono">
+                        {c.access_blocks.length ? c.access_blocks.map((b) => `#${b}`).join(', ') : '—'}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </section>
       </main>
 
@@ -564,6 +693,94 @@ export default function App() {
                 <li key={idx} className={c.ok ? 'check-ok' : 'check-fail'}>
                   <span className="check-tag">{c.ok ? 'OK' : 'ERRORE'}</span>
                   <span>{c.label}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </dialog>
+
+      <dialog
+        ref={reasonDialogRef}
+        aria-labelledby={reasonTitleId}
+        closedby="any"
+        className="proof-dialog"
+        onClose={handleReasonDialogClose}
+      >
+        <div className="dialog-header">
+          <h1 id={reasonTitleId}>
+            {reasonState.mode === 'investigate' ? 'Indagine su allarme' : 'Chiusura allarme'}
+          </h1>
+          <form method="dialog">
+            <button type="submit" className="btn btn-ghost" aria-label="Chiudi finestra">
+              Chiudi
+            </button>
+          </form>
+        </div>
+
+        {!reasonState.result && (
+          <form className="login-form" onSubmit={handleReasonSubmit}>
+            <p className="muted">
+              {reasonState.mode === 'investigate'
+                ? "L'indagine mostra lo pseudonimo completo e gli eventi dell'allarme. Viene notificata sul registro Besu e annotata con la motivazione nel registro delle consultazioni."
+                : 'La chiusura viene salvata con la motivazione e annotata nel registro delle consultazioni.'}
+            </p>
+            <label htmlFor={reasonNoteId}>Motivazione</label>
+            <textarea
+              id={reasonNoteId}
+              rows={3}
+              maxLength={500}
+              required
+              value={reasonState.note}
+              onChange={(e) => setReasonState((st) => ({ ...st, note: e.target.value }))}
+            />
+            {reasonState.error && (
+              <p className="error-banner" role="alert">
+                {reasonState.error}
+              </p>
+            )}
+            <button type="submit" className="btn btn-primary" disabled={reasonState.loading}>
+              {reasonState.loading
+                ? 'Invio in corso…'
+                : reasonState.mode === 'investigate'
+                  ? 'Avvia indagine'
+                  : 'Chiudi allarme'}
+            </button>
+          </form>
+        )}
+
+        {reasonState.result && (
+          <div className="proof-body">
+            <dl className="proof-meta">
+              <dt>Pseudonimo completo</dt>
+              <dd className="mono break">{reasonState.result.subject}</dd>
+              <dt>Notifica su Besu</dt>
+              <dd className="mono">
+                {reasonState.result.notified_on_chain
+                  ? reasonState.result.access_blocks.map((b) => `blocco #${b}`).join(', ') || 'nessun lotto ancorato'
+                  : 'ancoraggio disattivato: solo registro locale'}
+              </dd>
+              {reasonState.result.unanchored_events > 0 && (
+                <>
+                  <dt>Eventi non ancora ancorati</dt>
+                  <dd>{reasonState.result.unanchored_events}</dd>
+                </>
+              )}
+              {reasonState.result.expired_events > 0 && (
+                <>
+                  <dt>Eventi già cancellati a scadenza</dt>
+                  <dd>{reasonState.result.expired_events}</dd>
+                </>
+              )}
+            </dl>
+            <ul className="checks-list">
+              {reasonState.result.events.map((e) => (
+                <li key={`${e.gateway_id}-${e.seq}`} className="check-fail">
+                  <span className="check-tag">{e.reason || e.type}</span>
+                  <span className="mono">
+                    {e.gateway_id} #{e.seq} · {fmtTime(e.ts)} · {formatFactors(e.factors)} ·{' '}
+                    {e.batch_id !== null ? `lotto #${e.batch_id}` : 'non ancorato'}
+                  </span>
                 </li>
               ))}
             </ul>

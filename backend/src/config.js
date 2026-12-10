@@ -97,11 +97,13 @@ export function loadConfig(env) {
   if (pinAlert.threshold < 2) throw new Error('ALERT_PIN_FAILURES deve essere almeno 2');
 
   // API HTTP Express per la dashboard dell'auditor: si attiva solo se in .env
-  // è presente API_AUDITOR_TOKEN (almeno 16 caratteri) e ascolta solo su localhost.
+  // è presente API_AUDITOR_TOKEN e ascolta solo su localhost. Il token è un
+  // segreto casuale (non una password scelta da una persona): almeno 32
+  // caratteri, cioè 128 bit se generato con `openssl rand -hex 32`.
   let api = null;
   if (env.API_AUDITOR_TOKEN !== undefined && env.API_AUDITOR_TOKEN !== '') {
-    if (env.API_AUDITOR_TOKEN.length < 16) {
-      throw new Error('API_AUDITOR_TOKEN deve contenere almeno 16 caratteri');
+    if (env.API_AUDITOR_TOKEN.length < 32) {
+      throw new Error('API_AUDITOR_TOKEN deve contenere almeno 32 caratteri: generarlo con openssl rand -hex 32');
     }
     const port = positiveInteger(env, 'API_PORT', 3001);
     if (port > 65535) throw new Error('API_PORT deve essere compreso fra 1 e 65535');

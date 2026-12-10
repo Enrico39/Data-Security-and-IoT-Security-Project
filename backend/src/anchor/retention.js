@@ -21,7 +21,9 @@
  *
  * Nello stesso giro si cancellano gli allarmi (src/alerts.js) i cui eventi
  * sono stati tutti ricevuti prima della fine dell'ultima finestra scaduta:
- * un allarme non sopravvive agli eventi da cui deriva.
+ * un allarme non sopravvive agli eventi da cui deriva. Lo stesso vale per il
+ * registro delle consultazioni della dashboard (src/api.js), che si conserva
+ * per lo stesso periodo degli eventi.
  */
 
 /** Stati del lotto nel database che la cancellazione può far avanzare. */
@@ -32,7 +34,7 @@ export class RetentionManager {
    * @param {object} options
    * @param {object} options.store - Archivio con batchesDueForErasure,
    *        eraseBatchData, markBatchErased, countUnanchoredReceivedBefore e
-   *        deleteAlertsReceivedBefore.
+   *        deleteAlertsReceivedBefore e deleteConsultationsBefore.
    * @param {import('./registry.js').AnchorRegistry} options.registry
    * @param {number} options.windowMs - Durata delle finestre in millisecondi.
    * @param {number} options.retentionMs - Periodo di conservazione in millisecondi.
@@ -96,6 +98,10 @@ export class RetentionManager {
       }
       const alertsDeleted = await this.store.deleteAlertsReceivedBefore(this.#expiredCutoff());
       if (alertsDeleted > 0) this.log('info', 'allarmi scaduti cancellati', { alerts_deleted: alertsDeleted });
+      const consultationsDeleted = await this.store.deleteConsultationsBefore(this.#expiredCutoff());
+      if (consultationsDeleted > 0) {
+        this.log('info', 'consultazioni scadute cancellate', { consultations_deleted: consultationsDeleted });
+      }
       await this.#warnUnanchored();
     } catch (err) {
       this.log('warn', 'cancellazione rimandata al prossimo giro', { error: err.message });

@@ -49,6 +49,8 @@ export class MemoryEventStore {
     this.batches = new Map();
     /** @type {Map<string, import('../alerts.js').AlertRecord>} */
     this.alerts = new Map();
+    /** @type {object[]} Registro delle consultazioni (src/api.js). */
+    this.consultations = [];
   }
 
   /**
@@ -271,13 +273,42 @@ export class MemoryEventStore {
       .map((a) => structuredClone(a));
   }
 
-  /** Chiude un allarme aperto e restituisce il record aggiornato, o null se assente. */
-  async closeAlert(alertId, closedAt = new Date()) {
+  /** Allarme con l'identificativo indicato, o null. */
+  async getAlert(alertId) {
+    const a = this.alerts.get(alertId);
+    return a ? structuredClone(a) : null;
+  }
+
+  /**
+   * Chiude un allarme aperto con la motivazione indicata. Restituisce il
+   * record aggiornato, o null se l'allarme non esiste o è già chiuso.
+   */
+  async closeAlert(alertId, closedAt, closeNote) {
     const existing = this.alerts.get(alertId);
-    if (!existing) return null;
-    const updated = { ...structuredClone(existing), status: 'closed', updatedAt: closedAt, closedAt };
+    if (!existing || existing.status !== 'open') return null;
+    const updated = { ...structuredClone(existing), status: 'closed', updatedAt: closedAt, closedAt, closeNote };
     this.alerts.set(alertId, updated);
     return structuredClone(updated);
+  }
+
+  /** Aggiunge una voce al registro delle consultazioni. */
+  async logConsultation(entry) {
+    this.consultations.push(structuredClone(entry));
+  }
+
+  /** Voci più recenti del registro delle consultazioni. */
+  async listConsultations({ limit = 50 } = {}) {
+    return [...this.consultations].sort((a, b) => b.at - a.at).slice(0, limit).map((c) => structuredClone(c));
+  }
+
+  /**
+   * Cancella le voci del registro delle consultazioni anteriori all'istante.
+   * @returns {Promise<number>} Voci cancellate.
+   */
+  async deleteConsultationsBefore(cutoff) {
+    const before = this.consultations.length;
+    this.consultations = this.consultations.filter((c) => c.at >= cutoff);
+    return before - this.consultations.length;
   }
 
   /** Riepilogo numerico delle collezioni. */

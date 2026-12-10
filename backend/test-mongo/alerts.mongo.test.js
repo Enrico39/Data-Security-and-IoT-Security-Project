@@ -2,8 +2,8 @@
  * @file Test d'integrazione degli allarmi su un MongoDB reale.
  *
  * I test in test/ usano l'archivio in memoria; questo verifica le stesse
- * operazioni sull'archivio MongoDB (query, indici, salvataggio e
- * cancellazione degli allarmi).
+ * operazioni sull'archivio MongoDB (query, indici, salvataggio, chiusura e
+ * cancellazione degli allarmi; registro delle consultazioni).
  *
  * Non tocca i dati del backend: crea un database temporaneo con nome casuale
  * e lo elimina alla fine. Per farlo usa l'utente amministratore di MongoDB,
@@ -114,6 +114,28 @@ describe('allarmi su MongoDB', () => {
       })
       .explain('queryPlanner');
     assert.match(JSON.stringify(plan.queryPlanner.winningPlan), /denied_subject_ts/);
+  });
+
+  it('chiude l\'allarme una sola volta, con la motivazione', async () => {
+    const [alert] = await store.listAlerts({ status: 'open' });
+    const closedAt = new Date('2026-12-09T12:30:00.000Z');
+    const closed = await store.closeAlert(alert.alertId, closedAt, 'Errore di digitazione confermato');
+    assert.equal(closed.status, 'closed');
+    assert.equal(closed.closeNote, 'Errore di digitazione confermato');
+    assert.equal(await store.closeAlert(alert.alertId, closedAt, 'Seconda chiusura'), null);
+    assert.equal((await store.getAlert(alert.alertId)).closeNote, 'Errore di digitazione confermato');
+  });
+
+  it('salva, elenca e cancella le voci del registro delle consultazioni', async () => {
+    const entry = { action: 'investigate_alert', purpose: 'AUDIT_SICUREZZA', role: 'AUDITOR', note: 'Verifica di prova', alertId: 'a-1', batches: [3], accessBlocks: [42] };
+    await store.logConsultation({ ...entry, at: new Date('2026-12-09T12:00:00.000Z') });
+    await store.logConsultation({ ...entry, at: new Date('2026-12-09T13:00:00.000Z') });
+    const list = await store.listConsultations({ limit: 10 });
+    assert.equal(list.length, 2);
+    assert.equal(list[0].at.toISOString(), '2026-12-09T13:00:00.000Z');
+    assert.deepEqual(list[0].accessBlocks, [42]);
+    assert.equal(await store.deleteConsultationsBefore(new Date('2026-12-09T12:30:00.000Z')), 1);
+    assert.equal((await store.listConsultations()).length, 1);
   });
 
   it('cancella l\'allarme quando i suoi eventi sono scaduti', async () => {

@@ -98,6 +98,15 @@ describe('API HTTP Express auditor', () => {
     await new Promise((resolve) => server.close(resolve));
   });
 
+  /** POST autenticato con corpo JSON. */
+  function post(path, body) {
+    return fetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
   it('espone /api/health senza autenticazione e con header di sicurezza', async () => {
     const res = await fetch(`${baseUrl}/api/health`);
     assert.equal(res.status, 200);
@@ -126,6 +135,10 @@ describe('API HTTP Express auditor', () => {
 
     const events = await (await fetch(`${baseUrl}/api/events?gateway_id=gw-02`, { headers: auth })).json();
     assert.equal(events.items.length, 3);
+    // Negli elenchi solo lo pseudonimo abbreviato, mai quello completo.
+    assert.equal(events.items[0].subject_hint, `${'a'.repeat(8)}…${'a'.repeat(4)}`);
+    assert.equal('subject' in events.items[0], false);
+    assert.equal(JSON.stringify(events).includes(SUBJECT), false);
 
     const batches = await (await fetch(`${baseUrl}/api/batches?only_with_events=true`, { headers: auth })).json();
     assert.equal(batches.items.length, 1);
@@ -152,22 +165,82 @@ describe('API HTTP Express auditor', () => {
     assert.equal(registry.accesses[0].purpose, 'AUDIT_SICUREZZA');
   });
 
-  it('elenca e chiude un allarme aperto', async () => {
+  it('negli elenchi degli allarmi non espone lo pseudonimo completo', async () => {
     const auth = { Authorization: `Bearer ${TOKEN}` };
-    const list1 = await (await fetch(`${baseUrl}/api/alerts?status=open`, { headers: auth })).json();
-    assert.equal(list1.items.length, 1);
-    assert.equal(list1.items[0].alert_id, alertId);
+    const list = await (await fetch(`${baseUrl}/api/alerts?status=open`, { headers: auth })).json();
+    assert.equal(list.items.length, 1);
+    assert.equal(list.items[0].alert_id, alertId);
+    assert.equal(JSON.stringify(list).includes(SUBJECT), false);
+  });
 
-    const closeRes = await fetch(`${baseUrl}/api/alerts/${alertId}/close`, {
-      method: 'POST',
-      headers: auth,
+  it('rifiuta un\'indagine senza motivazione', async () => {
+    const before = registry.accesses.length;
+    const res = await post(`/api/alerts/${alertId}/investigate`, {});
+    assert.equal(res.status, 400);
+    const short = await post(`/api/alerts/${alertId}/investigate`, { motivazione: 'troppo' });
+    assert.equal(short.status, 400);
+    assert.equal(registry.accesses.length, before);
+  });
+
+  it('non restituisce i dati se la notifica on-chain fallisce', async () => {
+    const original = registry.notifyAccess;
+    registry.notifyAccess = async () => { throw new Error('Besu non raggiungibile'); };
+    try {
+      const res = await post(`/api/alerts/${alertId}/investigate`, { motivazione: 'Verifica badge sospetto' });
+      assert.equal(res.status, 500);
+      assert.equal((await res.text()).includes(SUBJECT), false);
+    } finally {
+      registry.notifyAccess = original;
+    }
+  });
+
+  it('con un\'indagine motivata restituisce lo pseudonimo completo e la notifica sulla catena', async () => {
+    const before = registry.accesses.length;
+    const res = await post(`/api/alerts/${alertId}/investigate`, {
+      motivazione: 'Tre PIN errati di fila: verifica di un possibile badge clonato',
     });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.subject, SUBJECT);
+    assert.equal(body.events.length, 3);
+    assert.deepEqual(body.events.map((e) => e.reason), ['PIN_WRONG', 'PIN_WRONG', 'PIN_WRONG']);
+    // I tre eventi stanno in un solo lotto: una sola notifica.
+    assert.equal(body.batches.length, 1);
+    assert.equal(registry.accesses.length, before + 1);
+    assert.equal(registry.accesses.at(-1).purpose, 'AUDIT_SICUREZZA');
+    assert.equal(registry.accesses.at(-1).actorRole, 'AUDITOR');
+    assert.deepEqual(body.access_blocks, [99]);
+  });
+
+  it('chiude un allarme solo con motivazione, e una volta sola', async () => {
+    const auth = { Authorization: `Bearer ${TOKEN}` };
+    assert.equal((await post(`/api/alerts/${alertId}/close`, {})).status, 400);
+
+    const closeRes = await post(`/api/alerts/${alertId}/close`, { motivazione: 'Errore di digitazione confermato' });
     assert.equal(closeRes.status, 200);
     const closed = await closeRes.json();
     assert.equal(closed.status, 'closed');
+    assert.equal(closed.close_note, 'Errore di digitazione confermato');
 
-    const list2 = await (await fetch(`${baseUrl}/api/alerts?status=open`, { headers: auth })).json();
-    assert.equal(list2.items.length, 0);
+    const again = await post(`/api/alerts/${alertId}/close`, { motivazione: 'Seconda chiusura dello stesso allarme' });
+    assert.equal(again.status, 409);
+    assert.equal((await post('/api/alerts/inesistente/close', { motivazione: 'Allarme che non esiste' })).status, 404);
+
+    const list = await (await fetch(`${baseUrl}/api/alerts?status=open`, { headers: auth })).json();
+    assert.equal(list.items.length, 0);
+  });
+
+  it('annota indagini, verifiche e chiusure nel registro delle consultazioni', async () => {
+    const auth = { Authorization: `Bearer ${TOKEN}` };
+    const body = await (await fetch(`${baseUrl}/api/consultations`, { headers: auth })).json();
+    const actions = body.items.map((c) => c.action).sort();
+    // Verifica della prova, indagine riuscita, chiusura. L'indagine fallita non c'è.
+    assert.deepEqual(actions, ['close_alert', 'investigate_alert', 'prove_event']);
+    const investigation = body.items.find((c) => c.action === 'investigate_alert');
+    assert.equal(investigation.alert_id, alertId);
+    assert.match(investigation.note, /badge clonato/);
+    assert.deepEqual(investigation.access_blocks, [99]);
+    assert.equal(JSON.stringify(body).includes(SUBJECT), false);
   });
 });
 
@@ -185,8 +258,8 @@ describe('configurazione API HTTP', () => {
     assert.equal(loadConfig(baseEnv).api, null);
   });
 
-  it('rifiuta un token più corto di 16 caratteri', () => {
-    assert.throws(() => loadConfig({ ...baseEnv, API_AUDITOR_TOKEN: 'troppo-corto' }), /16 caratteri/);
+  it('rifiuta un token più corto di 32 caratteri', () => {
+    assert.throws(() => loadConfig({ ...baseEnv, API_AUDITOR_TOKEN: 'a'.repeat(31) }), /32 caratteri/);
   });
 
   it('accetta token valido e porta personalizzata', () => {

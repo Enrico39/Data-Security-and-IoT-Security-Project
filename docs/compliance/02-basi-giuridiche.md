@@ -107,7 +107,7 @@ Si confrontano l'interesse del titolare con gli interessi, i diritti e le libert
 | Rischio per gli addetti | Garanzia |
 |---|---|
 | Uso per controllo dell'attività o delle presenze | Finalità escluse nel registro e nell'informativa; uso consentito solo per biosicurezza, esposizioni e incidenti. |
-| Consultazioni indiscriminate del registro | Accesso solo ad auditor, responsabile della biosicurezza, DPO e, per le esposizioni, medico competente; ogni consultazione è registrata sulla catena con finalità e ruolo (`notifyAccess`) ed è verificabile a posteriori. |
+| Consultazioni indiscriminate del registro | Accesso solo ad auditor, responsabile della biosicurezza, DPO e, per le esposizioni, medico competente. Negli elenchi solo pseudonimi abbreviati; lo pseudonimo completo richiede un'indagine motivata, registrata sulla catena con finalità e ruolo (`notifyAccess`) e, con la motivazione, nel registro delle consultazioni. |
 | Identificazione non necessaria | Solo pseudonimi negli eventi; il collegamento con la persona si usa solo per indagini. |
 | Inferenze sanitarie | Il motivo delle revoche non è registrato; il collegamento fra accessi ed esposizioni avviene solo nel registro degli esposti, sotto la responsabilità del medico competente. |
 | Conservazione eccessiva | Cancellazione automatica a 12 mesi di eventi e nonce, dichiarata sulla catena. |

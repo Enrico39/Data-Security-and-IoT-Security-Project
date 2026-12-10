@@ -258,10 +258,17 @@ Allo scadere del periodo di conservazione (`RETENTION_SECONDS`, da fissare nel r
 
 ### 8.5 Registro degli accessi
 
-Quando un auditor consulta o esporta dalla dashboard gli eventi di un lotto, il backend chiama `notifyAccess(batchId, purpose, actorRole)`:
+Quando un auditor consulta dalla dashboard i dati di un lotto, il backend chiama `notifyAccess(batchId, purpose, actorRole)` (`backend/src/api.js`):
+
+- **indagine su un allarme:** è l'unico modo per vedere lo pseudonimo completo; si notifica ogni lotto che contiene eventi dell'allarme, **prima** di restituire i dati;
+- **verifica della prova di inclusione** di un evento: si notifica il lotto dell'evento.
+
+Gli elenchi della dashboard mostrano solo uno pseudonimo abbreviato (primi 8 e ultimi 4 caratteri) e non sono notificati: servono a orientarsi, non a ricondurre gli eventi a una persona.
 
 - `purpose` deve essere fra le finalità ammesse dall'amministratore del contratto (oggi `AUDIT_SICUREZZA`);
-- `actorRole` è un ruolo (`AUDITOR`, `DPO`), mai l'identità della persona, che resta nei log del backend.
+- `actorRole` è un ruolo (`AUDITOR`, `DPO`), mai l'identità della persona.
+
+La motivazione scritta dall'auditor è testo libero e potrebbe contenere dati personali: resta fuori dalla catena, nel registro delle consultazioni del backend (collezione `consultations`), insieme ai lotti e ai blocchi della notifica.
 
 Un accesso a un lotto già cancellato non viene rifiutato ma registrato con `afterErasure = true`, così l'anomalia resta visibile.
 

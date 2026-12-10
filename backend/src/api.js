@@ -7,12 +7,28 @@
  * - GET  /api/events                          eventi verificati con filtri
  * - GET  /api/batches                         lotti ancorati/cancellati (mai il nonce)
  * - GET  /api/alerts                          allarmi PIN_FAILURE_BURST
- * - POST /api/alerts/:alertId/close           chiusura di un allarme aperto
+ * - POST /api/alerts/:alertId/investigate     indagine su un allarme: pseudonimo completo
+ *                                             ed eventi, con motivazione e notifica on-chain
+ * - POST /api/alerts/:alertId/close           chiusura motivata di un allarme aperto
  * - POST /api/events/:gatewayId/:seq/prove    verifica prova di inclusione contro Besu
  *                                             con notifica auditor (mai il nonce)
+ * - GET  /api/consultations                   registro delle consultazioni
  *
  * Tutte le rotte tranne /api/health richiedono `Authorization: Bearer <token>`
  * confrontato in tempo costante contro API_AUDITOR_TOKEN.
+ *
+ * Minimizzazione e accountability (art. 5 GDPR, registro dei trattamenti T2):
+ * - gli elenchi mostrano solo uno pseudonimo abbreviato, sufficiente a
+ *   distinguere a colpo d'occhio gli eventi dello stesso badge ma non a
+ *   ricollegarli alla persona tramite l'elenco degli addetti;
+ * - lo pseudonimo completo si ottiene solo con un'indagine su un allarme,
+ *   che richiede una motivazione. Prima di restituire i dati, l'indagine è
+ *   notificata sul contratto AuditAnchor (notifyAccess) per ogni lotto
+ *   coinvolto: se la notifica fallisce, i dati non vengono restituiti;
+ * - indagini, verifiche di prova e chiusure di allarmi sono annotate nel
+ *   registro delle consultazioni (collezione `consultations`). La motivazione
+ *   è testo libero e resta fuori dalla catena, che riceve solo la finalità
+ *   codificata e il ruolo.
  */
 
 import { timingSafeEqual } from 'node:crypto';
@@ -22,6 +38,43 @@ import { buildEventProof, verifyEventProof } from './anchor/proof.js';
 
 /** Limite massimo di righe per singola richiesta di elenco. */
 const MAX_LIMIT = 200;
+
+/** Finalità registrata sul contratto: è l'unica ammessa da deploy-audit-anchor.ts. */
+const PURPOSE = 'AUDIT_SICUREZZA';
+
+/** Ruolo di chi consulta, registrato sul contratto. */
+const ROLE = 'AUDITOR';
+
+/** Lunghezza minima e massima della motivazione di indagini e chiusure. */
+const NOTE_MIN = 10;
+const NOTE_MAX = 500;
+
+/**
+ * Abbreviazione dello pseudonimo per gli elenchi: primi 8 e ultimi 4
+ * caratteri esadecimali.
+ * @param {string | undefined} subject
+ * @returns {string | null}
+ */
+export function pseudonymHint(subject) {
+  if (typeof subject !== 'string' || subject.length < 12) return null;
+  return `${subject.slice(0, 8)}…${subject.slice(-4)}`;
+}
+
+/**
+ * Legge la motivazione dal corpo della richiesta.
+ * @param {unknown} body
+ * @returns {string | null} Motivazione ripulita, o null se assente o fuori dai limiti.
+ */
+function readNote(body) {
+  const raw = body && typeof body === 'object' ? body.motivazione : undefined;
+  if (typeof raw !== 'string') return null;
+  // Si tolgono i caratteri di controllo, tranne gli a capo.
+  const note = raw.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim();
+  return note.length >= NOTE_MIN && note.length <= NOTE_MAX ? note : null;
+}
+
+/** Messaggio d'errore per una motivazione mancante o non valida. */
+const NOTE_ERROR = `Motivazione obbligatoria (da ${NOTE_MIN} a ${NOTE_MAX} caratteri)`;
 
 /**
  * Confronta due stringhe in tempo costante rispetto ai byte UTF-8.
@@ -135,7 +188,7 @@ export function createApiApp({
           reason: ev.reason ?? null,
           factors: ev.factors ?? null,
           policy_version: ev.policy_version ?? null,
-          subject: ev.subject ?? null,
+          subject_hint: pseudonymHint(ev.subject),
           online: ev.online,
           ts: ev.ts,
           received_at: r.receivedAt,
@@ -182,7 +235,7 @@ export function createApiApp({
       const items = records.map((a) => ({
         alert_id: a.alertId,
         type: a.type,
-        subject: a.subject,
+        subject_hint: pseudonymHint(a.subject),
         status: a.status,
         count: a.count,
         first_ts: a.firstTs,
@@ -191,8 +244,77 @@ export function createApiApp({
         created_at: a.createdAt,
         updated_at: a.updatedAt,
         closed_at: a.closedAt ?? null,
+        close_note: a.closeNote ?? null,
       }));
       res.json({ items });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/alerts/:alertId/investigate', async (req, res, next) => {
+    try {
+      const { alertId } = req.params;
+      const note = readNote(req.body);
+      if (!note) {
+        res.status(400).json({ error: NOTE_ERROR });
+        return;
+      }
+      const alert = await store.getAlert(alertId);
+      if (!alert) {
+        res.status(404).json({ error: 'Allarme non trovato' });
+        return;
+      }
+
+      // Eventi dell'allarme ancora conservati (gli scaduti sono già cancellati).
+      const records = (await Promise.all(alert.events.map((e) => store.findEvent(e.gatewayId, e.seq))))
+        .filter(Boolean);
+      const batches = [...new Set(records.map((r) => r.batchId).filter((b) => b !== null && b !== undefined))]
+        .sort((a, b) => a - b);
+
+      // La consultazione si notifica sulla catena PRIMA di restituire i dati:
+      // se una notifica fallisce, l'errore interrompe la richiesta.
+      const accessBlocks = [];
+      if (registry) {
+        for (const batchId of batches) {
+          const receipt = await registry.notifyAccess(BigInt(batchId), PURPOSE, ROLE);
+          accessBlocks.push(receipt.blockNumber);
+        }
+      }
+      await store.logConsultation({
+        at: new Date(),
+        action: 'investigate_alert',
+        purpose: PURPOSE,
+        role: ROLE,
+        note,
+        alertId,
+        batches,
+        accessBlocks,
+      });
+      log('info', 'indagine su allarme', { alert_id: alertId, batches, access_blocks: accessBlocks });
+
+      res.json({
+        alert_id: alert.alertId,
+        subject: alert.subject,
+        status: alert.status,
+        events: records.map((r) => ({
+          gateway_id: r.gatewayId,
+          seq: r.seq,
+          ts: r.envelope.event.ts,
+          type: r.envelope.event.type,
+          reason: r.envelope.event.reason ?? null,
+          factors: r.envelope.event.factors ?? null,
+          online: r.envelope.event.online,
+          batch_id: r.batchId ?? null,
+        })),
+        // Eventi ricevuti ma non ancora ancorati: la loro consultazione resta
+        // nel registro locale, ma non può essere notificata su un lotto.
+        unanchored_events: records.filter((r) => r.batchId === null || r.batchId === undefined).length,
+        expired_events: alert.events.length - records.length,
+        batches,
+        access_blocks: accessBlocks,
+        notified_on_chain: Boolean(registry),
+      });
     } catch (err) {
       next(err);
     }
@@ -201,20 +323,60 @@ export function createApiApp({
   app.post('/api/alerts/:alertId/close', async (req, res, next) => {
     try {
       const { alertId } = req.params;
-      if (!alertId || alertId.length > 100) {
-        res.status(400).json({ error: 'Identificativo allarme non valido' });
+      const note = readNote(req.body);
+      if (!note) {
+        res.status(400).json({ error: NOTE_ERROR });
         return;
       }
-      const updated = await store.closeAlert(alertId, new Date());
-      if (!updated) {
+      const existing = await store.getAlert(alertId);
+      if (!existing) {
         res.status(404).json({ error: 'Allarme non trovato' });
         return;
       }
+      const updated = await store.closeAlert(alertId, new Date(), note);
+      if (!updated) {
+        res.status(409).json({ error: 'Allarme già chiuso' });
+        return;
+      }
+      await store.logConsultation({
+        at: updated.closedAt,
+        action: 'close_alert',
+        purpose: PURPOSE,
+        role: ROLE,
+        note,
+        alertId,
+        batches: [],
+        accessBlocks: [],
+      });
       log('info', 'allarme chiuso da auditor', { alert_id: alertId });
       res.json({
         alert_id: updated.alertId,
         status: updated.status,
         closed_at: updated.closedAt,
+        close_note: updated.closeNote,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/consultations', async (req, res, next) => {
+    try {
+      const limit = parseLimit(req.query.limit, 50);
+      const records = await store.listConsultations({ limit });
+      res.json({
+        items: records.map((c) => ({
+          at: c.at,
+          action: c.action,
+          purpose: c.purpose,
+          role: c.role,
+          note: c.note,
+          alert_id: c.alertId,
+          gateway_id: c.gatewayId,
+          seq: c.seq,
+          batches: c.batches,
+          access_blocks: c.accessBlocks,
+        })),
       });
     } catch (err) {
       next(err);
@@ -271,13 +433,23 @@ export function createApiApp({
         });
       }
 
-      const receipt = await registry.notifyAccess(BigInt(proof.batchId), 'AUDIT_SICUREZZA', 'AUDITOR');
+      const receipt = await registry.notifyAccess(BigInt(proof.batchId), PURPOSE, ROLE);
       checks.push({
         label: `Accesso notificato al registro on-chain (blocco ${receipt.blockNumber})`,
         ok: true,
       });
 
       const ok = checks.every((c) => c.ok);
+      await store.logConsultation({
+        at: new Date(),
+        action: 'prove_event',
+        purpose: PURPOSE,
+        role: ROLE,
+        gatewayId,
+        seq,
+        batches: [proof.batchId],
+        accessBlocks: [receipt.blockNumber],
+      });
       log('info', 'prova di inclusione verificata via API', {
         gateway_id: gatewayId,
         seq,

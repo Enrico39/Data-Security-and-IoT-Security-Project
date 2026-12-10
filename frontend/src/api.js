@@ -39,8 +39,16 @@ export const api = {
     const params = new URLSearchParams({ status });
     return request(`/api/alerts?${params}`, { token });
   },
-  closeAlert: (token, alertId) =>
-    request(`/api/alerts/${encodeURIComponent(alertId)}/close`, { token, method: 'POST' }),
+  closeAlert: (token, alertId, motivazione) =>
+    request(`/api/alerts/${encodeURIComponent(alertId)}/close`, { token, method: 'POST', body: { motivazione } }),
+  investigateAlert: (token, alertId, motivazione) =>
+    request(`/api/alerts/${encodeURIComponent(alertId)}/investigate`, {
+      token,
+      method: 'POST',
+      body: { motivazione },
+    }),
+  consultations: (token, { limit = 100 } = {}) =>
+    request(`/api/consultations?${new URLSearchParams({ limit: String(limit) })}`, { token }),
   proveEvent: (token, gatewayId, seq, tamper = true) =>
     request(`/api/events/${encodeURIComponent(gatewayId)}/${encodeURIComponent(seq)}/prove`, {
       token,

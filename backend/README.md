@@ -15,6 +15,7 @@ backend/
 │   ├── ingest.js             controlli di ricezione e archiviazione idempotente (§7)
 │   ├── index.js              collegamento a MQTT, MongoDB e Besu, conferme (§5.1), ancoraggio periodico
 │   ├── alerts.js             allarme per PIN errati ripetuti sullo stesso badge
+│   ├── api.js                API HTTP della dashboard dell'auditor (solo 127.0.0.1)
 │   ├── anchor/
 │   │   ├── merkle.js         albero di Merkle RFC 6962, prove di inclusione e commitment (§8.2)
 │   │   ├── anchorer.js       lotti per finestre temporali e ancoraggio con ripresa dopo interruzioni (§8.1)
@@ -22,7 +23,7 @@ backend/
 │   │   ├── registry.js       collegamento al contratto AuditAnchor con l'account publisher (ethers.js)
 │   │   └── proof.js          prova di inclusione di un singolo evento e sua verifica (§8.3)
 │   └── store/
-│       ├── mongo-store.js    archivio MongoDB: eventi, conferme, lotti e allarmi
+│       ├── mongo-store.js    archivio MongoDB: eventi, conferme, lotti, allarmi e consultazioni
 │       └── memory-store.js   archivio in memoria per i test
 ├── test/                     test automatici (node:test), senza servizi esterni
 ├── test-mongo/               test d'integrazione su MongoDB, in un database temporaneo
@@ -73,7 +74,20 @@ Soglia e intervallo si possono cambiare in `.env` con `ALERT_PIN_FAILURES` e `AL
 
 **Conservazione.** Un allarme deriva dagli eventi e non deve sopravvivere loro. Quando la cancellazione a scadenza è attiva, gli allarmi i cui eventi sono tutti scaduti vengono cancellati nello stesso giro.
 
-La consultazione e la chiusura degli allarmi spettano alla dashboard dell'auditor, non ancora realizzata. Per ora si vedono con `bash scripts/check-db.sh`.
+Gli allarmi si consultano e si chiudono dalla dashboard dell'auditor (vedi sotto), oppure si vedono con `bash scripts/check-db.sh`.
+
+## API della dashboard dell'auditor
+
+Si attiva quando in `.env` è presente `API_AUDITOR_TOKEN`: un segreto casuale di almeno 32 caratteri, da generare con `openssl rand -hex 32`. L'API ascolta solo su `127.0.0.1` (porta `API_PORT`, predefinita 3001) e ogni richiesta, tranne `/api/health`, deve presentare il token.
+
+Le regole seguono il registro dei trattamenti (`docs/compliance/`):
+
+- **Minimizzazione.** Elenchi di eventi e allarmi mostrano solo uno pseudonimo abbreviato (primi 8 e ultimi 4 caratteri): basta per vedere che più eventi riguardano lo stesso badge, non per ricondurli a una persona. Il nonce dei lotti non esce mai dal database.
+- **Indagine motivata.** Lo pseudonimo completo e il dettaglio degli eventi di un allarme si ottengono solo con `POST /api/alerts/:id/investigate`, indicando una motivazione (da 10 a 500 caratteri). Prima di rispondere, il backend notifica la consultazione sul contratto (`notifyAccess`) per ogni lotto coinvolto: se la notifica fallisce, i dati non vengono restituiti.
+- **Chiusura motivata.** Un allarme si chiude una sola volta, con una motivazione che resta salvata nell'allarme.
+- **Registro delle consultazioni.** Indagini, verifiche di prova e chiusure vengono annotate nella collezione `consultations` con istante, finalità, ruolo, motivazione, lotti e blocchi della notifica. Si consulta con `GET /api/consultations` e nella scheda "Consultazioni" della dashboard, e si cancella con lo stesso periodo di conservazione degli eventi. La motivazione resta fuori dalla catena, perché è testo libero.
+
+Il token è unico e condiviso: l'API registra il ruolo (`AUDITOR`), non la persona. In un sistema reale ogni auditor avrebbe credenziali proprie.
 
 ## Ancoraggio dei lotti
 

@@ -160,6 +160,18 @@ describe('allarme PIN errati ripetuti', () => {
     await at(NOW.getTime() + retentionMs + 2 * windowMs).runOnce();
     assert.equal(store.alerts.size, 0);
   });
+
+  it('cancella le consultazioni scadute insieme agli allarmi', async () => {
+    const windowMs = 60_000;
+    const retentionMs = 5 * MIN;
+    const entry = { action: 'investigate_alert', purpose: 'AUDIT_SICUREZZA', role: 'AUDITOR', batches: [], accessBlocks: [] };
+    await store.logConsultation({ ...entry, at: NOW });
+    await store.logConsultation({ ...entry, at: new Date(NOW.getTime() + 10 * MIN) });
+    await new RetentionManager({
+      store, registry: null, windowMs, retentionMs, now: () => new Date(NOW.getTime() + retentionMs + 2 * windowMs),
+    }).runOnce();
+    assert.equal(store.consultations.length, 1);
+  });
 });
 
 describe('densestWindowAround', () => {

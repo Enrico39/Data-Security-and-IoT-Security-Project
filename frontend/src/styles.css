@@ -441,6 +441,20 @@ tbody tr:hover th {
   margin-inline-start: 0.5rem;
 }
 
+.alert-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.login-form textarea {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.95rem;
+  resize: vertical;
+}
+
 .alert-meta {
   margin: 0.2rem 0;
   font-size: 0.88rem;

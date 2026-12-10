@@ -16,6 +16,10 @@
  * - `alerts`: allarmi di sicurezza (src/alerts.js), con lo pseudonimo
  *   dell'operatore e i riferimenti agli eventi che li hanno generati. Si
  *   cancellano insieme agli eventi alla scadenza della conservazione.
+ * - `consultations`: registro delle consultazioni fatte dalla dashboard
+ *   dell'auditor (src/api.js): chi indaga, su cosa, con quale motivazione e
+ *   in quale blocco è stata notificata la consultazione. Si cancella con lo
+ *   stesso periodo di conservazione degli eventi.
  */
 
 import { MongoClient } from 'mongodb';
@@ -35,6 +39,7 @@ export class MongoEventStore {
     this.state = db.collection('gateway_state');
     this.batches = db.collection('batches');
     this.alerts = db.collection('alerts');
+    this.consultations = db.collection('consultations');
   }
 
   /**
@@ -65,6 +70,7 @@ export class MongoEventStore {
     await store.alerts.createIndex({ alert_id: 1 }, { unique: true, name: 'alert_id_unique' });
     await store.alerts.createIndex({ type: 1, subject: 1, last_ts: 1 }, { name: 'type_subject_last_ts' });
     await store.alerts.createIndex({ last_received_at: 1 }, { name: 'last_received_at' });
+    await store.consultations.createIndex({ at: 1 }, { name: 'at' });
     return { store, client };
   }
 
@@ -379,17 +385,79 @@ export class MongoEventStore {
   }
 
   /**
-   * Chiude un allarme aperto e restituisce il record aggiornato, o null se assente.
+   * Allarme con l'identificativo indicato, o null.
    * @param {string} alertId
-   * @param {Date} [closedAt]
    */
-  async closeAlert(alertId, closedAt = new Date()) {
+  async getAlert(alertId) {
+    const d = await this.alerts.findOne({ alert_id: alertId }, { projection: { _id: 0 } });
+    return d ? fromAlertDoc(d) : null;
+  }
+
+  /**
+   * Chiude un allarme aperto con la motivazione indicata. Restituisce il
+   * record aggiornato, o null se l'allarme non esiste o è già chiuso.
+   * @param {string} alertId
+   * @param {Date} closedAt
+   * @param {string} closeNote - Motivazione della chiusura.
+   */
+  async closeAlert(alertId, closedAt, closeNote) {
     const doc = await this.alerts.findOneAndUpdate(
-      { alert_id: alertId },
-      { $set: { status: 'closed', updated_at: closedAt, closed_at: closedAt } },
+      { alert_id: alertId, status: 'open' },
+      { $set: { status: 'closed', updated_at: closedAt, closed_at: closedAt, close_note: closeNote } },
       { returnDocument: 'after', projection: { _id: 0 } },
     );
     return doc ? fromAlertDoc(doc) : null;
+  }
+
+  /**
+   * Aggiunge una voce al registro delle consultazioni.
+   * @param {{ at: Date, action: string, purpose: string, role: string, note?: string|null,
+   *   alertId?: string|null, gatewayId?: string|null, seq?: number|null,
+   *   batches: number[], accessBlocks: number[] }} e
+   */
+  async logConsultation(e) {
+    await this.consultations.insertOne({
+      at: e.at,
+      action: e.action,
+      purpose: e.purpose,
+      role: e.role,
+      note: e.note ?? null,
+      alert_id: e.alertId ?? null,
+      gateway_id: e.gatewayId ?? null,
+      seq: e.seq ?? null,
+      batches: e.batches,
+      access_blocks: e.accessBlocks,
+    });
+  }
+
+  /**
+   * Voci più recenti del registro delle consultazioni.
+   * @param {{ limit?: number }} [opts]
+   */
+  async listConsultations({ limit = 50 } = {}) {
+    const docs = await this.consultations.find({}, { projection: { _id: 0 } }).sort({ at: -1 }).limit(limit).toArray();
+    return docs.map((d) => ({
+      at: d.at,
+      action: d.action,
+      purpose: d.purpose,
+      role: d.role,
+      note: d.note,
+      alertId: d.alert_id,
+      gatewayId: d.gateway_id,
+      seq: d.seq,
+      batches: d.batches,
+      accessBlocks: d.access_blocks,
+    }));
+  }
+
+  /**
+   * Cancella le voci del registro delle consultazioni anteriori all'istante.
+   * @param {Date} cutoff
+   * @returns {Promise<number>} Voci cancellate.
+   */
+  async deleteConsultationsBefore(cutoff) {
+    const res = await this.consultations.deleteMany({ at: { $lt: cutoff } });
+    return res.deletedCount;
   }
 
   /** Riepilogo numerico delle collezioni per la dashboard. */
@@ -455,5 +523,6 @@ function fromAlertDoc(d) {
     updatedAt: d.updated_at,
     lastReceivedAt: d.last_received_at,
     closedAt: d.closed_at ?? null,
+    closeNote: d.close_note ?? null,
   };
 }
