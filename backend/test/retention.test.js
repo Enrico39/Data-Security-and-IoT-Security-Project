@@ -140,6 +140,44 @@ describe('cancellazione a scadenza', () => {
     assert.ok(logs.some((l) => l.msg.includes('non ancorati') && l.fields.count === 1));
   });
 
+  it('non cancella i lotti coperti da un blocco di conservazione attivo', async () => {
+    // Blocco sulla prima finestra (lotto 0), come per un'indagine in corso.
+    const w0 = Math.floor(T0 / WINDOW_MS);
+    await store.insertHold({
+      holdId: 'h-1', status: 'active', note: 'Indagine su ammanco', alertId: null,
+      fromWindow: w0, toWindow: w0, createdAt: new Date(T0), releasedAt: null, releaseNote: null,
+    });
+    clock.now = T0 + 3 * WINDOW_MS + RETENTION_MS; // tutte e tre le finestre scadute
+    // Il lotto 0 resta; i lotti 1 e 2 si cancellano lo stesso.
+    assert.equal(await retention().runOnce(), 2);
+    assert.notEqual(await store.findEvent('gw-a', 1), null);
+    assert.equal(store.batches.get(0).status, 'anchored');
+    assert.equal(registry.batches[0].status, 'active');
+    assert.equal(await store.findEvent('gw-a', 3), null);
+
+    // Alla revoca del blocco, il giro successivo cancella anche il lotto 0.
+    await store.releaseHold('h-1', new Date(clock.now), 'Indagine chiusa');
+    assert.equal(await retention().runOnce(), 1);
+    assert.equal(await store.findEvent('gw-a', 1), null);
+    assert.equal(registry.batches[0].status, 'erased');
+  });
+
+  it('un blocco non ferma la cancellazione degli altri lotti anche oltre il limite per giro', async () => {
+    const w0 = Math.floor(T0 / WINDOW_MS);
+    await store.insertHold({
+      holdId: 'h-2', status: 'active', note: 'Indagine su ammanco', alertId: null,
+      fromWindow: w0, toWindow: w0, createdAt: new Date(T0), releasedAt: null, releaseNote: null,
+    });
+    clock.now = T0 + 3 * WINDOW_MS + RETENTION_MS;
+    const limited = new RetentionManager({
+      store, registry, windowMs: WINDOW_MS, retentionMs: RETENTION_MS,
+      now: () => new Date(clock.now), log: () => {}, maxBatchesPerRun: 1,
+    });
+    // Con un solo lotto per giro, il lotto bloccato non occupa il posto degli altri.
+    assert.equal(await limited.runOnce(), 1);
+    assert.equal(store.batches.get(1).status, 'erased');
+  });
+
   it('non scrive mai nei log il nonce dei lotti cancellati', async () => {
     const nonces = [...store.batches.values()].map((b) => b.nonce);
     clock.now = T0 + 10 * WINDOW_MS;

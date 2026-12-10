@@ -161,6 +161,21 @@ describe('allarme PIN errati ripetuti', () => {
     assert.equal(store.alerts.size, 0);
   });
 
+  it('conserva gli allarmi coperti da un blocco attivo', async () => {
+    for (let i = 0; i < 3; i += 1) await attempt({ atMs: T + i * MIN, reason: 'PIN_WRONG' });
+    const windowMs = 60_000;
+    const w = Math.floor(NOW.getTime() / windowMs); // finestra di ricezione degli eventi
+    await store.insertHold({
+      holdId: 'h-a', status: 'active', note: 'Badge forse clonato', alertId: null,
+      fromWindow: w, toWindow: w, createdAt: NOW, releasedAt: null, releaseNote: null,
+    });
+    const retentionMs = 5 * MIN;
+    await new RetentionManager({
+      store, registry: null, windowMs, retentionMs, now: () => new Date(NOW.getTime() + retentionMs + 2 * windowMs),
+    }).runOnce();
+    assert.equal(store.alerts.size, 1);
+  });
+
   it('cancella le consultazioni scadute insieme agli allarmi', async () => {
     const windowMs = 60_000;
     const retentionMs = 5 * MIN;

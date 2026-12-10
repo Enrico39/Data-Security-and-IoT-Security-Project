@@ -24,6 +24,12 @@
  * un allarme non sopravvive agli eventi da cui deriva. Lo stesso vale per il
  * registro delle consultazioni della dashboard (src/api.js), che si conserva
  * per lo stesso periodo degli eventi.
+ *
+ * Eccezione per le indagini (art. 17, par. 3, lett. e, GDPR): i lotti e gli
+ * allarmi coperti da un blocco di conservazione attivo (collezione `holds`,
+ * creato dalla dashboard dell'auditor con una motivazione) non vengono
+ * cancellati finché il blocco non è revocato. Al giro successivo alla
+ * revoca, se sono scaduti, vengono cancellati normalmente.
  */
 
 /** Stati del lotto nel database che la cancellazione può far avanzare. */
@@ -34,7 +40,7 @@ export class RetentionManager {
    * @param {object} options
    * @param {object} options.store - Archivio con batchesDueForErasure,
    *        eraseBatchData, markBatchErased, countUnanchoredReceivedBefore e
-   *        deleteAlertsReceivedBefore e deleteConsultationsBefore.
+   *        deleteAlertsReceivedBefore, deleteConsultationsBefore e activeHolds.
    * @param {import('./registry.js').AnchorRegistry} options.registry
    * @param {number} options.windowMs - Durata delle finestre in millisecondi.
    * @param {number} options.retentionMs - Periodo di conservazione in millisecondi.
@@ -74,7 +80,8 @@ export class RetentionManager {
     this.running = true;
     let erased = 0;
     try {
-      const batches = await this.store.batchesDueForErasure(this.lastExpiredWindow(), this.maxBatchesPerRun);
+      const held = await this.store.activeHolds();
+      const batches = await this.store.batchesDueForErasure(this.lastExpiredWindow(), this.maxBatchesPerRun, held);
       for (const batch of batches) {
         const from = new Date(batch.windowId * this.windowMs);
         const to = new Date((batch.windowId + 1) * this.windowMs);
@@ -96,7 +103,11 @@ export class RetentionManager {
         });
         erased += 1;
       }
-      const alertsDeleted = await this.store.deleteAlertsReceivedBefore(this.#expiredCutoff());
+      const heldRanges = held.map((h) => ({
+        from: new Date(h.fromWindow * this.windowMs),
+        to: new Date((h.toWindow + 1) * this.windowMs),
+      }));
+      const alertsDeleted = await this.store.deleteAlertsReceivedBefore(this.#expiredCutoff(), heldRanges);
       if (alertsDeleted > 0) this.log('info', 'allarmi scaduti cancellati', { alerts_deleted: alertsDeleted });
       const consultationsDeleted = await this.store.deleteConsultationsBefore(this.#expiredCutoff());
       if (consultationsDeleted > 0) {

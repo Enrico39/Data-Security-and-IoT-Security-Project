@@ -256,6 +256,8 @@ Senza il nonce il commitment non si può ricollegare agli eventi, nemmeno da chi
 
 Allo scadere del periodo di conservazione (`RETENTION_SECONDS`, da fissare nel registro dei trattamenti), il backend cancella gli eventi del lotto **e il nonce**, poi chiama `eraseBatch(batchId)`. L'ordine è vincolante: il registro non deve mai dichiarare cancellato un lotto i cui dati esistono ancora. Implementazione in `backend/src/anchor/retention.js`. Il commitment resta sulla catena come traccia tecnica, ormai priva di capacità identificativa. Il registro attesta da quale momento il lotto non è più trattabile.
 
+Unica eccezione: i lotti coperti da un blocco di conservazione attivo, creato con motivazione dalla dashboard per un'indagine su un incidente, restano finché il blocco non è revocato (art. 17, par. 3, lett. e, GDPR).
+
 ### 8.5 Registro degli accessi
 
 Quando un auditor consulta dalla dashboard i dati di un lotto, il backend chiama `notifyAccess(batchId, purpose, actorRole)` (`backend/src/api.js`):

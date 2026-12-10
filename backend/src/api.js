@@ -13,6 +13,9 @@
  * - POST /api/events/:gatewayId/:seq/prove    verifica prova di inclusione contro Besu
  *                                             con notifica auditor (mai il nonce)
  * - GET  /api/consultations                   registro delle consultazioni
+ * - GET  /api/holds                           blocchi di conservazione per indagini
+ * - POST /api/holds                           sospende la cancellazione per un allarme o un periodo
+ * - POST /api/holds/:holdId/release           revoca motivata di un blocco
  *
  * Tutte le rotte tranne /api/health richiedono `Authorization: Bearer <token>`
  * confrontato in tempo costante contro API_AUDITOR_TOKEN.
@@ -31,7 +34,7 @@
  *   codificata e il ruolo.
  */
 
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import express from 'express';
 
 import { buildEventProof, verifyEventProof } from './anchor/proof.js';
@@ -71,6 +74,28 @@ function readNote(body) {
   // Si tolgono i caratteri di controllo, tranne gli a capo.
   const note = raw.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim();
   return note.length >= NOTE_MIN && note.length <= NOTE_MAX ? note : null;
+}
+
+/** Durata massima di un blocco per periodo: poco più dei 12 mesi di conservazione. */
+const MAX_HOLD_MS = 400 * 24 * 3600 * 1000;
+
+/**
+ * Rappresentazione JSON di un blocco di conservazione.
+ * @param {object} h
+ * @param {number} windowMs
+ */
+function holdJson(h, windowMs) {
+  return {
+    hold_id: h.holdId,
+    status: h.status,
+    note: h.note,
+    alert_id: h.alertId ?? null,
+    from: new Date(h.fromWindow * windowMs).toISOString(),
+    to: new Date((h.toWindow + 1) * windowMs).toISOString(),
+    created_at: h.createdAt,
+    released_at: h.releasedAt ?? null,
+    release_note: h.releaseNote ?? null,
+  };
 }
 
 /** Messaggio d'errore per una motivazione mancante o non valida. */
@@ -360,6 +385,142 @@ export function createApiApp({
     }
   });
 
+  // Blocchi di conservazione (art. 17, par. 3, lett. e, GDPR): sospendono la
+  // cancellazione a scadenza dei lotti e degli allarmi di un intervallo,
+  // finché un'indagine su un incidente è in corso. Richiedono l'ancoraggio,
+  // perché la cancellazione lavora per finestre.
+  app.get('/api/holds', async (req, res, next) => {
+    try {
+      if (!windowMs) {
+        res.json({ items: [] });
+        return;
+      }
+      const status = ['active', 'released', 'all'].includes(req.query.status) ? req.query.status : 'all';
+      const holds = await store.listHolds({ status });
+      res.json({ items: holds.map((h) => holdJson(h, windowMs)) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/holds', async (req, res, next) => {
+    try {
+      if (!windowMs) {
+        res.status(503).json({ error: 'Ancoraggio disattivato: i blocchi richiedono le finestre dei lotti' });
+        return;
+      }
+      const note = readNote(req.body);
+      if (!note) {
+        res.status(400).json({ error: NOTE_ERROR });
+        return;
+      }
+      const body = req.body ?? {};
+      let fromMs;
+      let toMs;
+      let alertId = null;
+      if (typeof body.alert_id === 'string' && body.alert_id !== '') {
+        // Blocco per un allarme: le finestre in cui sono stati ricevuti i suoi eventi.
+        const alert = await store.getAlert(body.alert_id);
+        if (!alert) {
+          res.status(404).json({ error: 'Allarme non trovato' });
+          return;
+        }
+        const records = (await Promise.all(alert.events.map((e) => store.findEvent(e.gatewayId, e.seq))))
+          .filter(Boolean);
+        if (records.length === 0) {
+          res.status(409).json({ error: 'Gli eventi dell\'allarme sono già stati cancellati' });
+          return;
+        }
+        const times = records.map((r) => new Date(r.receivedAt).getTime());
+        fromMs = Math.min(...times);
+        toMs = Math.max(...times) + 1;
+        alertId = alert.alertId;
+      } else {
+        // Blocco per un periodo, per esempio fra due inventari degli agenti.
+        fromMs = Date.parse(body.from);
+        toMs = Date.parse(body.to);
+        if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs >= toMs) {
+          res.status(400).json({ error: 'Indicare alert_id oppure un periodo valido (from < to)' });
+          return;
+        }
+        if (toMs - fromMs > MAX_HOLD_MS) {
+          res.status(400).json({ error: 'Periodo troppo lungo: al massimo 400 giorni' });
+          return;
+        }
+      }
+      const hold = {
+        holdId: randomUUID(),
+        status: 'active',
+        note,
+        alertId,
+        fromWindow: Math.floor(fromMs / windowMs),
+        toWindow: Math.floor((toMs - 1) / windowMs),
+        createdAt: new Date(),
+        releasedAt: null,
+        releaseNote: null,
+      };
+      await store.insertHold(hold);
+      await store.logConsultation({
+        at: hold.createdAt,
+        action: 'create_hold',
+        purpose: PURPOSE,
+        role: ROLE,
+        note,
+        alertId,
+        holdId: hold.holdId,
+        batches: [],
+        accessBlocks: [],
+      });
+      log('info', 'cancellazione sospesa per indagine', {
+        hold_id: hold.holdId,
+        from_window: hold.fromWindow,
+        to_window: hold.toWindow,
+      });
+      res.status(201).json(holdJson(hold, windowMs));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/holds/:holdId/release', async (req, res, next) => {
+    try {
+      if (!windowMs) {
+        res.status(503).json({ error: 'Ancoraggio disattivato' });
+        return;
+      }
+      const { holdId } = req.params;
+      const note = readNote(req.body);
+      if (!note) {
+        res.status(400).json({ error: NOTE_ERROR });
+        return;
+      }
+      if (!(await store.getHold(holdId))) {
+        res.status(404).json({ error: 'Blocco non trovato' });
+        return;
+      }
+      const released = await store.releaseHold(holdId, new Date(), note);
+      if (!released) {
+        res.status(409).json({ error: 'Blocco già revocato' });
+        return;
+      }
+      await store.logConsultation({
+        at: released.releasedAt,
+        action: 'release_hold',
+        purpose: PURPOSE,
+        role: ROLE,
+        note,
+        alertId: released.alertId,
+        holdId,
+        batches: [],
+        accessBlocks: [],
+      });
+      log('info', 'blocco di conservazione revocato', { hold_id: holdId });
+      res.json(holdJson(released, windowMs));
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.get('/api/consultations', async (req, res, next) => {
     try {
       const limit = parseLimit(req.query.limit, 50);
@@ -372,6 +533,7 @@ export function createApiApp({
           role: c.role,
           note: c.note,
           alert_id: c.alertId,
+          hold_id: c.holdId ?? null,
           gateway_id: c.gatewayId,
           seq: c.seq,
           batches: c.batches,

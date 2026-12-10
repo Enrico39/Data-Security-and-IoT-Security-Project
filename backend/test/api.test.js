@@ -242,6 +242,52 @@ describe('API HTTP Express auditor', () => {
     assert.deepEqual(investigation.access_blocks, [99]);
     assert.equal(JSON.stringify(body).includes(SUBJECT), false);
   });
+  it('sospende la cancellazione per un allarme e la revoca con motivazione', async () => {
+    const auth = { Authorization: `Bearer ${TOKEN}` };
+    assert.equal((await post('/api/holds', { alert_id: alertId })).status, 400);
+    assert.equal((await post('/api/holds', { alert_id: 'inesistente', motivazione: 'Allarme che non esiste' })).status, 404);
+
+    const created = await post('/api/holds', { alert_id: alertId, motivazione: 'Indagine su possibile badge clonato' });
+    assert.equal(created.status, 201);
+    const hold = await created.json();
+    assert.equal(hold.status, 'active');
+    assert.equal(hold.alert_id, alertId);
+    assert.ok(Date.parse(hold.from) < Date.parse(hold.to));
+    assert.equal((await store.activeHolds()).length, 1);
+
+    const list = await (await fetch(`${baseUrl}/api/holds?status=active`, { headers: auth })).json();
+    assert.equal(list.items.length, 1);
+
+    assert.equal((await post(`/api/holds/${hold.hold_id}/release`, {})).status, 400);
+    const released = await post(`/api/holds/${hold.hold_id}/release`, { motivazione: 'Indagine conclusa senza anomalie' });
+    assert.equal(released.status, 200);
+    assert.equal((await released.json()).status, 'released');
+    assert.equal((await post(`/api/holds/${hold.hold_id}/release`, { motivazione: 'Seconda revoca dello stesso' })).status, 409);
+    assert.equal((await store.activeHolds()).length, 0);
+  });
+
+  it('sospende la cancellazione per un periodo e rifiuta periodi non validi', async () => {
+    const note = { motivazione: 'Ammanco rilevato all\'inventario semestrale' };
+    assert.equal((await post('/api/holds', { ...note, from: 'ieri', to: 'oggi' })).status, 400);
+    assert.equal((await post('/api/holds', { ...note, from: '2026-12-02T00:00:00Z', to: '2026-12-01T00:00:00Z' })).status, 400);
+    assert.equal((await post('/api/holds', { ...note, from: '2025-01-01T00:00:00Z', to: '2026-12-01T00:00:00Z' })).status, 400);
+
+    const res = await post('/api/holds', { ...note, from: '2026-06-01T00:00:00Z', to: '2026-12-01T00:00:00Z' });
+    assert.equal(res.status, 201);
+    const hold = await res.json();
+    assert.equal(hold.alert_id, null);
+    assert.equal(hold.from, '2026-06-01T00:00:00.000Z');
+    assert.equal(hold.to, '2026-12-01T00:00:00.000Z');
+    await post(`/api/holds/${hold.hold_id}/release`, { motivazione: 'Ammanco chiarito, errore di registro' });
+  });
+
+  it('annota creazione e revoca dei blocchi nel registro delle consultazioni', async () => {
+    const auth = { Authorization: `Bearer ${TOKEN}` };
+    const body = await (await fetch(`${baseUrl}/api/consultations`, { headers: auth })).json();
+    const holds = body.items.filter((c) => c.action === 'create_hold' || c.action === 'release_hold');
+    assert.equal(holds.length, 4);
+    assert.ok(holds.every((c) => c.hold_id));
+  });
 });
 
 describe('configurazione API HTTP', () => {

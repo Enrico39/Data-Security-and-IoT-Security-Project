@@ -88,7 +88,7 @@ Il GDPR non fissa un periodo, ma impone di conservare i dati per il tempo necess
 - **Infezioni contratte in laboratorio.** Un'esposizione non sempre viene notata subito: può emergere solo quando l'addetto si ammala, anche settimane dopo. Il registro deve permettere di risalire a chi era presente nel periodo utile.
 - **Limite superiore.** Le esposizioni accertate passano nel registro degli esposti, conservato 10 anni, o 40 per gli agenti che possono dare infezioni persistenti o latenti (art. 280 TUSL). Il registro degli accessi non deve quindi coprire anche il lungo periodo: gli basta il tempo necessario a individuare gli eventi da trasferire.
 - **Confronto.** Per locali ordinari la CNIL francese indica di cancellare i dati di accesso dopo 3 mesi. Il periodo più lungo scelto qui è motivato dal rischio biologico e dal ciclo d'inventario.
-- **Eccezione.** Se un incidente è in corso di indagine, gli eventi che lo riguardano possono essere conservati oltre i 12 mesi, per il tempo necessario all'accertamento o alla difesa di un diritto (art. 17, par. 3, lett. e). La decisione va documentata caso per caso. **Il prototipo non implementa ancora questa eccezione:** oggi cancella sempre alla scadenza.
+- **Eccezione.** Se un incidente è in corso di indagine, gli eventi che lo riguardano possono essere conservati oltre i 12 mesi, per il tempo necessario all'accertamento o alla difesa di un diritto (art. 17, par. 3, lett. e). La decisione va documentata caso per caso: l'auditor crea dalla dashboard un **blocco di conservazione** per un allarme o per un periodo (per esempio fra due inventari), con una motivazione obbligatoria. Finché il blocco è attivo, la cancellazione a scadenza salta i lotti e gli allarmi di quell'intervallo; alla revoca, anch'essa motivata, vengono cancellati al giro successivo. Creazione e revoca sono annotate nel registro delle consultazioni.
 
 Il valore è un parametro del backend (`RETENTION_SECONDS`), quindi una revisione del periodo non richiede modifiche al codice. Nelle dimostrazioni si usano pochi minuti, per mostrare la cancellazione dal vivo.
 
@@ -116,7 +116,7 @@ Le misure tecniche e organizzative saranno descritte in dettaglio nel documento 
 | Dashboard dell'auditor con pseudonimi abbreviati, indagine motivata notificata on-chain (`notifyAccess`) e registro delle consultazioni | Implementata (`backend/src/api.js`, `frontend/`) |
 | Rilevazione di PIN errati ripetuti | Implementata nel backend (`backend/src/alerts.js`); gli allarmi si chiudono dalla dashboard con una motivazione |
 | Cancellazione delle credenziali 12 mesi dopo la revoca | Da implementare: oggi la revoca disattiva l'addetto ma non lo cancella |
-| Conservazione oltre i 12 mesi per incidenti | Da implementare |
+| Conservazione oltre i 12 mesi per incidenti (blocchi di conservazione) | Implementata (`backend/src/anchor/retention.js`, `backend/src/api.js`, scheda "Conservazioni" della dashboard) |
 | Registro degli accessi degli amministratori di sistema | Da attuare |
 | Informativa ai lavoratori | Da redigere |
 

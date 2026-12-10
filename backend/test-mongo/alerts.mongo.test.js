@@ -3,7 +3,8 @@
  *
  * I test in test/ usano l'archivio in memoria; questo verifica le stesse
  * operazioni sull'archivio MongoDB (query, indici, salvataggio, chiusura e
- * cancellazione degli allarmi; registro delle consultazioni).
+ * cancellazione degli allarmi; registro delle consultazioni; blocchi di
+ * conservazione).
  *
  * Non tocca i dati del backend: crea un database temporaneo con nome casuale
  * e lo elimina alla fine. Per farlo usa l'utente amministratore di MongoDB,
@@ -136,6 +137,30 @@ describe('allarmi su MongoDB', () => {
     assert.deepEqual(list[0].accessBlocks, [42]);
     assert.equal(await store.deleteConsultationsBefore(new Date('2026-12-09T12:30:00.000Z')), 1);
     assert.equal((await store.listConsultations()).length, 1);
+  });
+
+  it('esclude dalla cancellazione i lotti coperti da un blocco attivo', async () => {
+    await client.db(dbName).collection('batches').insertMany([
+      { batch_id: 900, window_id: 10, status: 'anchored' },
+      { batch_id: 901, window_id: 11, status: 'anchored' },
+      { batch_id: 902, window_id: 12, status: 'anchored' },
+    ]);
+    await store.insertHold({
+      holdId: 'h-it', status: 'active', note: 'Indagine di prova', alertId: null,
+      fromWindow: 11, toWindow: 11, createdAt: new Date(), releasedAt: null, releaseNote: null,
+    });
+    const held = await store.activeHolds();
+    assert.deepEqual(held, [{ fromWindow: 11, toWindow: 11 }]);
+    const due = await store.batchesDueForErasure(100, 10, held);
+    assert.deepEqual(due.map((b) => b.batchId), [900, 902]);
+    assert.equal((await store.releaseHold('h-it', new Date(), 'Indagine chiusa')).status, 'released');
+    assert.equal(await store.releaseHold('h-it', new Date(), 'Di nuovo'), null);
+    assert.deepEqual(await store.activeHolds(), []);
+  });
+
+  it('non cancella un allarme coperto da un blocco', async () => {
+    const range = [{ from: new Date(RECEIVED.getTime() - 1), to: new Date(RECEIVED.getTime() + 1) }];
+    assert.equal(await store.deleteAlertsReceivedBefore(new Date(RECEIVED.getTime() + 1), range), 0);
   });
 
   it('cancella l\'allarme quando i suoi eventi sono scaduti', async () => {

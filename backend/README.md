@@ -118,6 +118,8 @@ Il registro quindi non dichiara mai cancellato un lotto i cui dati esistono anco
 
 Nello stesso giro si cancellano anche gli allarmi i cui eventi sono tutti scaduti.
 
+**Blocchi di conservazione per indagini.** Se un incidente è in corso di indagine, i dati che lo riguardano possono essere conservati oltre la scadenza (art. 17, par. 3, lett. e, GDPR). L'auditor crea dalla dashboard un blocco per un allarme o per un periodo, con una motivazione; il blocco copre un intervallo di finestre (collezione `holds`). Finché è attivo, la cancellazione salta i lotti e gli allarmi di quell'intervallo e continua normalmente con tutti gli altri. Dopo la revoca, anch'essa motivata, i dati scaduti vengono cancellati al giro successivo. API: `GET /api/holds`, `POST /api/holds` (con `alert_id` oppure `from` e `to`, più la `motivazione`), `POST /api/holds/:id/release`.
+
 Dopo la cancellazione restano solo identificativo, finestra, commitment e gli estremi delle transazioni. Senza il nonce il commitment non è più ricollegabile ad alcun dato (Lezione 10, slide 465–466). Si cancellano anche i lotti vuoti, così lo stato nel registro è uniforme. I lotti non ancorati non vengono toccati e gli eventi scaduti che contengono sono segnalati nel log (vedi "Limiti noti").
 
 In sviluppo e demo si usa `RETENTION_SECONDS=300` (5 minuti). Il valore per l'esercizio va motivato nel registro dei trattamenti.

@@ -20,6 +20,9 @@
  *   dell'auditor (src/api.js): chi indaga, su cosa, con quale motivazione e
  *   in quale blocco è stata notificata la consultazione. Si cancella con lo
  *   stesso periodo di conservazione degli eventi.
+ * - `holds`: blocchi di conservazione per indagini su incidenti. Finché un
+ *   blocco è attivo, la cancellazione a scadenza salta i lotti e gli
+ *   allarmi del suo intervallo (src/anchor/retention.js).
  */
 
 import { MongoClient } from 'mongodb';
@@ -40,6 +43,7 @@ export class MongoEventStore {
     this.batches = db.collection('batches');
     this.alerts = db.collection('alerts');
     this.consultations = db.collection('consultations');
+    this.holds = db.collection('holds');
   }
 
   /**
@@ -71,6 +75,8 @@ export class MongoEventStore {
     await store.alerts.createIndex({ type: 1, subject: 1, last_ts: 1 }, { name: 'type_subject_last_ts' });
     await store.alerts.createIndex({ last_received_at: 1 }, { name: 'last_received_at' });
     await store.consultations.createIndex({ at: 1 }, { name: 'at' });
+    await store.holds.createIndex({ hold_id: 1 }, { unique: true, name: 'hold_id_unique' });
+    await store.holds.createIndex({ status: 1 }, { name: 'status' });
     return { store, client };
   }
 
@@ -210,9 +216,15 @@ export class MongoEventStore {
    * @param {number} limit
    * @returns {Promise<import('../anchor/anchorer.js').BatchRecord[]>}
    */
-  async batchesDueForErasure(maxWindowId, limit) {
+  async batchesDueForErasure(maxWindowId, limit, held = []) {
+    const filter = { status: { $in: ['anchored', 'erasing'] }, window_id: { $lte: maxWindowId } };
+    // I lotti coperti da un blocco di conservazione sono esclusi dalla query,
+    // così non occupano i posti del limite e non fermano gli altri.
+    if (held.length > 0) {
+      filter.$nor = held.map((h) => ({ window_id: { $gte: h.fromWindow, $lte: h.toWindow } }));
+    }
     const docs = await this.batches
-      .find({ status: { $in: ['anchored', 'erasing'] }, window_id: { $lte: maxWindowId } })
+      .find(filter)
       .sort({ batch_id: 1 })
       .limit(limit)
       .toArray();
@@ -315,8 +327,12 @@ export class MongoEventStore {
    * @param {Date} cutoff
    * @returns {Promise<number>} Allarmi cancellati.
    */
-  async deleteAlertsReceivedBefore(cutoff) {
-    const res = await this.alerts.deleteMany({ last_received_at: { $lt: cutoff } });
+  async deleteAlertsReceivedBefore(cutoff, heldRanges = []) {
+    const filter = { last_received_at: { $lt: cutoff } };
+    if (heldRanges.length > 0) {
+      filter.$nor = heldRanges.map((r) => ({ last_received_at: { $gte: r.from, $lt: r.to } }));
+    }
+    const res = await this.alerts.deleteMany(filter);
     return res.deletedCount;
   }
 
@@ -410,6 +426,53 @@ export class MongoEventStore {
   }
 
   /**
+   * Crea un blocco di conservazione.
+   * @param {object} h
+   */
+  async insertHold(h) {
+    await this.holds.insertOne(toHoldDoc(h));
+  }
+
+  /** Blocco di conservazione con l'identificativo indicato, o null. */
+  async getHold(holdId) {
+    const d = await this.holds.findOne({ hold_id: holdId }, { projection: { _id: 0 } });
+    return d ? fromHoldDoc(d) : null;
+  }
+
+  /**
+   * Blocchi di conservazione, dal più recente.
+   * @param {{ status?: 'active' | 'released' | 'all' }} [opts]
+   */
+  async listHolds({ status = 'all' } = {}) {
+    const filter = status === 'all' ? {} : { status };
+    const docs = await this.holds.find(filter, { projection: { _id: 0 } }).sort({ created_at: -1 }).toArray();
+    return docs.map(fromHoldDoc);
+  }
+
+  /** Intervalli di finestre dei blocchi attivi. */
+  async activeHolds() {
+    const docs = await this.holds
+      .find({ status: 'active' }, { projection: { _id: 0, from_window: 1, to_window: 1 } })
+      .toArray();
+    return docs.map((d) => ({ fromWindow: d.from_window, toWindow: d.to_window }));
+  }
+
+  /**
+   * Revoca un blocco attivo; null se non esiste o è già revocato.
+   * @param {string} holdId
+   * @param {Date} releasedAt
+   * @param {string} releaseNote
+   */
+  async releaseHold(holdId, releasedAt, releaseNote) {
+    const d = await this.holds.findOneAndUpdate(
+      { hold_id: holdId, status: 'active' },
+      { $set: { status: 'released', released_at: releasedAt, release_note: releaseNote } },
+      { returnDocument: 'after', projection: { _id: 0 } },
+    );
+    return d ? fromHoldDoc(d) : null;
+  }
+
+  /**
    * Aggiunge una voce al registro delle consultazioni.
    * @param {{ at: Date, action: string, purpose: string, role: string, note?: string|null,
    *   alertId?: string|null, gatewayId?: string|null, seq?: number|null,
@@ -423,6 +486,7 @@ export class MongoEventStore {
       role: e.role,
       note: e.note ?? null,
       alert_id: e.alertId ?? null,
+      hold_id: e.holdId ?? null,
       gateway_id: e.gatewayId ?? null,
       seq: e.seq ?? null,
       batches: e.batches,
@@ -443,6 +507,7 @@ export class MongoEventStore {
       role: d.role,
       note: d.note,
       alertId: d.alert_id,
+      holdId: d.hold_id ?? null,
       gatewayId: d.gateway_id,
       seq: d.seq,
       batches: d.batches,
@@ -524,5 +589,41 @@ function fromAlertDoc(d) {
     lastReceivedAt: d.last_received_at,
     closedAt: d.closed_at ?? null,
     closeNote: d.close_note ?? null,
+  };
+}
+
+/**
+ * Converte un blocco di conservazione nel documento MongoDB.
+ * @param {object} h
+ */
+function toHoldDoc(h) {
+  return {
+    hold_id: h.holdId,
+    status: h.status,
+    note: h.note,
+    alert_id: h.alertId ?? null,
+    from_window: h.fromWindow,
+    to_window: h.toWindow,
+    created_at: h.createdAt,
+    released_at: h.releasedAt ?? null,
+    release_note: h.releaseNote ?? null,
+  };
+}
+
+/**
+ * Converte un documento della collezione `holds` nel formato del backend.
+ * @param {object} d
+ */
+function fromHoldDoc(d) {
+  return {
+    holdId: d.hold_id,
+    status: d.status,
+    note: d.note,
+    alertId: d.alert_id,
+    fromWindow: d.from_window,
+    toWindow: d.to_window,
+    createdAt: d.created_at,
+    releasedAt: d.released_at,
+    releaseNote: d.release_note,
   };
 }

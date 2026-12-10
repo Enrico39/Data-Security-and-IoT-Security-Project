@@ -33,6 +33,35 @@ const ACTION_LABELS = {
   investigate_alert: 'Indagine su allarme',
   prove_event: 'Verifica prova',
   close_alert: 'Chiusura allarme',
+  create_hold: 'Conservazione per indagine',
+  release_hold: 'Revoca conservazione',
+};
+
+/**
+ * Testi della finestra della motivazione per ogni azione: titolo,
+ * spiegazione e pulsante di conferma.
+ */
+const REASON_TEXT = {
+  investigate: {
+    title: 'Indagine su allarme',
+    help: "L'indagine mostra lo pseudonimo completo e gli eventi dell'allarme. Viene notificata sul registro Besu e annotata con la motivazione nel registro delle consultazioni.",
+    submit: 'Avvia indagine',
+  },
+  close: {
+    title: 'Chiusura allarme',
+    help: 'La chiusura viene salvata con la motivazione e annotata nel registro delle consultazioni.',
+    submit: 'Chiudi allarme',
+  },
+  hold: {
+    title: 'Conservazione per indagine',
+    help: "Sospende la cancellazione a scadenza dei lotti e dell'allarme finché il blocco non viene revocato (art. 17, par. 3, lett. e, GDPR). Usarla solo per un'indagine in corso.",
+    submit: 'Sospendi cancellazione',
+  },
+  release: {
+    title: 'Revoca della conservazione',
+    help: 'Dopo la revoca, i lotti già scaduti vengono cancellati al giro successivo della cancellazione a scadenza.',
+    submit: 'Revoca blocco',
+  },
 };
 
 /** Lunghezza minima della motivazione, uguale a quella controllata dal backend. */
@@ -56,6 +85,8 @@ export default function App() {
   const [batches, setBatches] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [consultations, setConsultations] = useState([]);
+  const [holds, setHolds] = useState([]);
+  const [holdForm, setHoldForm] = useState({ from: '', to: '', note: '', error: '', loading: false });
   const [loadError, setLoadError] = useState('');
   const [lastUpdated, setLastUpdated] = useState(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -70,8 +101,11 @@ export default function App() {
 
   // Finestra per indagini e chiusure di allarmi: entrambe richiedono una motivazione.
   const [reasonState, setReasonState] = useState({
-    mode: null, alertId: null, note: '', loading: false, error: '', result: null,
+    mode: null, targetId: null, note: '', loading: false, error: '', result: null,
   });
+  const holdFromId = useId();
+  const holdToId = useId();
+  const holdNoteId = useId();
   const reasonDialogRef = useRef(null);
   const reasonTitleId = useId();
   const reasonNoteId = useId();
@@ -87,24 +121,27 @@ export default function App() {
     setBatches([]);
     setAlerts([]);
     setConsultations([]);
+    setHolds([]);
     setAuthError(msg);
   }, []);
 
   const refreshAll = useCallback(async () => {
     if (!token) return;
     try {
-      const [ov, ev, ba, al, co] = await Promise.all([
+      const [ov, ev, ba, al, co, ho] = await Promise.all([
         api.overview(token),
         api.events(token, { gatewayId: gatewayFilter, type: typeFilter, limit: 100 }),
         api.batches(token, { onlyWithEvents, limit: 100 }),
         api.alerts(token, { status: 'all' }),
         api.consultations(token, { limit: 100 }),
+        api.holds(token, { status: 'all' }),
       ]);
       setOverview(ov);
       setEvents(ev.items || []);
       setBatches(ba.items || []);
       setAlerts(al.items || []);
       setConsultations(co.items || []);
+      setHolds(ho.items || []);
       setLoadError('');
       setLastUpdated(new Date());
     } catch (err) {
@@ -157,9 +194,13 @@ export default function App() {
     }
   }
 
-  /** Apre la finestra della motivazione per un'indagine o una chiusura. */
-  function openReason(mode, alertId) {
-    setReasonState({ mode, alertId, note: '', loading: false, error: '', result: null });
+  /**
+   * Apre la finestra della motivazione.
+   * @param {'investigate'|'close'|'hold'|'release'} mode - Azione richiesta.
+   * @param {string} targetId - Allarme (investigate, close, hold) o blocco (release).
+   */
+  function openReason(mode, targetId) {
+    setReasonState({ mode, targetId, note: '', loading: false, error: '', result: null });
     if (reasonDialogRef.current && !reasonDialogRef.current.open) {
       reasonDialogRef.current.showModal();
     }
@@ -178,11 +219,14 @@ export default function App() {
     }
     setReasonState((st) => ({ ...st, loading: true, error: '' }));
     try {
-      if (reasonState.mode === 'investigate') {
-        const result = await api.investigateAlert(token, reasonState.alertId, note);
+      const { mode, targetId } = reasonState;
+      if (mode === 'investigate') {
+        const result = await api.investigateAlert(token, targetId, note);
         setReasonState((st) => ({ ...st, loading: false, result }));
       } else {
-        await api.closeAlert(token, reasonState.alertId, note);
+        if (mode === 'close') await api.closeAlert(token, targetId, note);
+        else if (mode === 'hold') await api.createHold(token, { alert_id: targetId, motivazione: note });
+        else if (mode === 'release') await api.releaseHold(token, targetId, note);
         reasonDialogRef.current?.close();
       }
       await refreshAll();
@@ -193,8 +237,35 @@ export default function App() {
 
   /** Alla chiusura della finestra si dimenticano motivazione e dati dell'indagine. */
   function handleReasonDialogClose() {
-    setReasonState({ mode: null, alertId: null, note: '', loading: false, error: '', result: null });
+    setReasonState({ mode: null, targetId: null, note: '', loading: false, error: '', result: null });
   }
+
+  /**
+   * Crea un blocco di conservazione per un periodo, per esempio fra due
+   * inventari. Le date del modulo sono nell'ora locale del browser.
+   */
+  async function handleHoldPeriodSubmit(e) {
+    e.preventDefault();
+    const note = holdForm.note.trim();
+    if (!holdForm.from || !holdForm.to || note.length < NOTE_MIN) {
+      setHoldForm((f) => ({ ...f, error: `Indicare inizio, fine e una motivazione di almeno ${NOTE_MIN} caratteri.` }));
+      return;
+    }
+    setHoldForm((f) => ({ ...f, loading: true, error: '' }));
+    try {
+      await api.createHold(token, {
+        from: new Date(holdForm.from).toISOString(),
+        to: new Date(holdForm.to).toISOString(),
+        motivazione: note,
+      });
+      setHoldForm({ from: '', to: '', note: '', error: '', loading: false });
+      await refreshAll();
+    } catch (err) {
+      setHoldForm((f) => ({ ...f, loading: false, error: err.message }));
+    }
+  }
+
+  const activeHolds = holds.filter((h) => h.status === 'active').length;
 
   if (!token) {
     return (
@@ -335,6 +406,15 @@ export default function App() {
             onClick={() => setTab('consultations')}
           >
             Consultazioni ({consultations.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-holds"
+            aria-selected={tab === 'holds'}
+            onClick={() => setTab('holds')}
+          >
+            Conservazioni {activeHolds > 0 ? `(${activeHolds} attive)` : `(${holds.length})`}
           </button>
         </div>
 
@@ -556,6 +636,13 @@ export default function App() {
                       >
                         Indaga
                       </button>
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        onClick={() => openReason('hold', al.alert_id)}
+                      >
+                        Conserva per indagine
+                      </button>
                       {al.status === 'open' && (
                         <button
                           type="button"
@@ -626,7 +713,11 @@ export default function App() {
                       <td>{fmtTime(c.at)}</td>
                       <td>{ACTION_LABELS[c.action] || c.action}</td>
                       <td className="mono">
-                        {c.alert_id ? `allarme ${shortHex(c.alert_id, 8, 4)}` : `${c.gateway_id} #${c.seq}`}
+                        {c.alert_id
+                          ? `allarme ${shortHex(c.alert_id, 8, 4)}`
+                          : c.hold_id
+                            ? `blocco ${shortHex(c.hold_id, 8, 4)}`
+                            : `${c.gateway_id} #${c.seq}`}
                       </td>
                       <td className="mono">
                         {c.purpose} / {c.role}
@@ -642,6 +733,88 @@ export default function App() {
               </tbody>
             </table>
           </div>
+        </section>
+        <section role="tabpanel" aria-labelledby="tab-holds" hidden={tab !== 'holds'} className="panel">
+          <p className="muted">
+            Un blocco sospende la cancellazione a scadenza dei lotti e degli allarmi di un periodo, finché
+            un'indagine su un incidente è in corso. Si crea da un allarme (Conserva per indagine) oppure qui,
+            per un periodo, per esempio fra due inventari degli agenti biologici.
+          </p>
+          <form className="hold-form" onSubmit={handleHoldPeriodSubmit}>
+            <label htmlFor={holdFromId}>
+              Dal
+              <input
+                id={holdFromId}
+                type="datetime-local"
+                value={holdForm.from}
+                onChange={(e) => setHoldForm((f) => ({ ...f, from: e.target.value }))}
+              />
+            </label>
+            <label htmlFor={holdToId}>
+              Al
+              <input
+                id={holdToId}
+                type="datetime-local"
+                value={holdForm.to}
+                onChange={(e) => setHoldForm((f) => ({ ...f, to: e.target.value }))}
+              />
+            </label>
+            <label htmlFor={holdNoteId} className="hold-note">
+              Motivazione
+              <input
+                id={holdNoteId}
+                type="text"
+                maxLength={500}
+                value={holdForm.note}
+                onChange={(e) => setHoldForm((f) => ({ ...f, note: e.target.value }))}
+              />
+            </label>
+            <button type="submit" className="btn btn-primary" disabled={holdForm.loading}>
+              Sospendi cancellazione
+            </button>
+          </form>
+          {holdForm.error && (
+            <p className="error-banner" role="alert">
+              {holdForm.error}
+            </p>
+          )}
+
+          {holds.length === 0 ? (
+            <p className="empty-state">Nessun blocco di conservazione.</p>
+          ) : (
+            <div className="alerts-list">
+              {holds.map((h) => (
+                <article key={h.hold_id} className={`alert-card ${h.status === 'active' ? 'alert-open' : ''}`}>
+                  <div className="alert-head">
+                    <div>
+                      <span className={h.status === 'active' ? 'badge badge-warn' : 'badge badge-neutral'}>
+                        {h.status === 'active' ? 'ATTIVO' : 'REVOCATO'}
+                      </span>
+                      <strong className="alert-title">
+                        {h.alert_id ? `Allarme ${shortHex(h.alert_id, 8, 4)}` : 'Periodo'}
+                      </strong>
+                    </div>
+                    {h.status === 'active' && (
+                      <button type="button" className="btn btn-small" onClick={() => openReason('release', h.hold_id)}>
+                        Revoca
+                      </button>
+                    )}
+                  </div>
+                  <p className="alert-meta">
+                    Dati ricevuti dal {fmtTime(h.from)} al {fmtTime(h.to)}
+                  </p>
+                  <p className="alert-meta">
+                    Creato il {fmtTime(h.created_at)}: {h.note}
+                  </p>
+                  {h.released_at && (
+                    <p className="alert-meta">
+                      Revocato il {fmtTime(h.released_at)}: {h.release_note}
+                    </p>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
         </section>
       </main>
 
@@ -709,7 +882,7 @@ export default function App() {
       >
         <div className="dialog-header">
           <h1 id={reasonTitleId}>
-            {reasonState.mode === 'investigate' ? 'Indagine su allarme' : 'Chiusura allarme'}
+            {REASON_TEXT[reasonState.mode]?.title ?? ''}
           </h1>
           <form method="dialog">
             <button type="submit" className="btn btn-ghost" aria-label="Chiudi finestra">
@@ -721,9 +894,7 @@ export default function App() {
         {!reasonState.result && (
           <form className="login-form" onSubmit={handleReasonSubmit}>
             <p className="muted">
-              {reasonState.mode === 'investigate'
-                ? "L'indagine mostra lo pseudonimo completo e gli eventi dell'allarme. Viene notificata sul registro Besu e annotata con la motivazione nel registro delle consultazioni."
-                : 'La chiusura viene salvata con la motivazione e annotata nel registro delle consultazioni.'}
+              {REASON_TEXT[reasonState.mode]?.help ?? ''}
             </p>
             <label htmlFor={reasonNoteId}>Motivazione</label>
             <textarea
@@ -740,11 +911,7 @@ export default function App() {
               </p>
             )}
             <button type="submit" className="btn btn-primary" disabled={reasonState.loading}>
-              {reasonState.loading
-                ? 'Invio in corso…'
-                : reasonState.mode === 'investigate'
-                  ? 'Avvia indagine'
-                  : 'Chiudi allarme'}
+              {reasonState.loading ? 'Invio in corso…' : (REASON_TEXT[reasonState.mode]?.submit ?? 'Conferma')}
             </button>
           </form>
         )}

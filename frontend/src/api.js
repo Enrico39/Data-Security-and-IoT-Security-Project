@@ -47,6 +47,11 @@ export const api = {
       method: 'POST',
       body: { motivazione },
     }),
+  holds: (token, { status = 'all' } = {}) =>
+    request(`/api/holds?${new URLSearchParams({ status })}`, { token }),
+  createHold: (token, body) => request('/api/holds', { token, method: 'POST', body }),
+  releaseHold: (token, holdId, motivazione) =>
+    request(`/api/holds/${encodeURIComponent(holdId)}/release`, { token, method: 'POST', body: { motivazione } }),
   consultations: (token, { limit = 100 } = {}) =>
     request(`/api/consultations?${new URLSearchParams({ limit: String(limit) })}`, { token }),
   proveEvent: (token, gatewayId, seq, tamper = true) =>

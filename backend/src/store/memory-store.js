@@ -51,6 +51,8 @@ export class MemoryEventStore {
     this.alerts = new Map();
     /** @type {object[]} Registro delle consultazioni (src/api.js). */
     this.consultations = [];
+    /** @type {Map<string, object>} Blocchi di conservazione per indagini. */
+    this.holds = new Map();
   }
 
   /**
@@ -152,9 +154,10 @@ export class MemoryEventStore {
    * @param {number} maxWindowId
    * @param {number} limit
    */
-  async batchesDueForErasure(maxWindowId, limit) {
+  async batchesDueForErasure(maxWindowId, limit, held = []) {
+    const isHeld = (w) => held.some((h) => w >= h.fromWindow && w <= h.toWindow);
     return [...this.batches.values()]
-      .filter((b) => ['anchored', 'erasing'].includes(b.status) && b.windowId <= maxWindowId)
+      .filter((b) => ['anchored', 'erasing'].includes(b.status) && b.windowId <= maxWindowId && !isHeld(b.windowId))
       .sort((a, b) => a.batchId - b.batchId)
       .slice(0, limit)
       .map((b) => structuredClone(b));
@@ -228,10 +231,11 @@ export class MemoryEventStore {
    * dell'istante indicato.
    * @returns {Promise<number>} Allarmi cancellati.
    */
-  async deleteAlertsReceivedBefore(cutoff) {
+  async deleteAlertsReceivedBefore(cutoff, heldRanges = []) {
+    const isHeld = (t) => heldRanges.some((r) => t >= r.from && t < r.to);
     let deleted = 0;
     for (const [id, a] of this.alerts) {
-      if (a.lastReceivedAt < cutoff) {
+      if (a.lastReceivedAt < cutoff && !isHeld(a.lastReceivedAt)) {
         this.alerts.delete(id);
         deleted += 1;
       }
@@ -288,6 +292,41 @@ export class MemoryEventStore {
     if (!existing || existing.status !== 'open') return null;
     const updated = { ...structuredClone(existing), status: 'closed', updatedAt: closedAt, closedAt, closeNote };
     this.alerts.set(alertId, updated);
+    return structuredClone(updated);
+  }
+
+  /** Crea un blocco di conservazione. */
+  async insertHold(hold) {
+    this.holds.set(hold.holdId, structuredClone(hold));
+  }
+
+  /** Blocco di conservazione con l'identificativo indicato, o null. */
+  async getHold(holdId) {
+    const h = this.holds.get(holdId);
+    return h ? structuredClone(h) : null;
+  }
+
+  /** Blocchi di conservazione, dal più recente; status: active, released o all. */
+  async listHolds({ status = 'all' } = {}) {
+    return [...this.holds.values()]
+      .filter((h) => status === 'all' || h.status === status)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map((h) => structuredClone(h));
+  }
+
+  /** Intervalli di finestre dei blocchi attivi. */
+  async activeHolds() {
+    return [...this.holds.values()]
+      .filter((h) => h.status === 'active')
+      .map((h) => ({ fromWindow: h.fromWindow, toWindow: h.toWindow }));
+  }
+
+  /** Revoca un blocco attivo; null se non esiste o è già revocato. */
+  async releaseHold(holdId, releasedAt, releaseNote) {
+    const h = this.holds.get(holdId);
+    if (!h || h.status !== 'active') return null;
+    const updated = { ...structuredClone(h), status: 'released', releasedAt, releaseNote };
+    this.holds.set(holdId, updated);
     return structuredClone(updated);
   }
 

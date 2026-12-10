@@ -22,3 +22,4 @@ npm run dev
 - Il `nonce` dei lotti resta esclusivamente in MongoDB e non viene mai restituito dalle API né mostrato nella dashboard.
 - Eventi e allarmi mostrano solo lo pseudonimo abbreviato. Lo pseudonimo completo compare solo con **Indaga** su un allarme, dopo aver scritto una motivazione: il backend notifica la consultazione su Besu prima di rispondere, e la finestra dimentica i dati quando viene chiusa.
 - **Chiudi allarme** richiede anch'esso una motivazione. Indagini, verifiche e chiusure compaiono nella scheda **Consultazioni**.
+- **Conserva per indagine** (su un allarme) e la scheda **Conservazioni** (per un periodo) sospendono la cancellazione a scadenza dei dati coinvolti finché il blocco non viene revocato. Creazione e revoca richiedono una motivazione e finiscono nel registro delle consultazioni.
