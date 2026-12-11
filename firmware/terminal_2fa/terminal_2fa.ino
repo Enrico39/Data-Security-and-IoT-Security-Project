@@ -12,7 +12,7 @@ const char keys[] = "123456789*0#";
 enum Phase { Offline, Badge, WaitingPin, Entering, WaitingResult, Result };
 enum LedState { LedOff, LedRed, LedGreen };
 Phase phase = Offline;
-char session[17], pinDigits[5], frame[32];
+char session[17], pinDigits[7], frame[32];
 byte count, used;
 bool discardFrame, readerReady, armed;
 char candidate;
@@ -189,7 +189,7 @@ void pollKeypad() {
   armed = false;
   if (key == '!') return;
   if (key == '#') {
-    if (count != 4) return;
+    if (count != 6) return;
     phase = WaitingResult;
     resultWaitAt = millis();
     Serial.print(F("PIN "));
@@ -206,13 +206,13 @@ void pollKeypad() {
     return;
   }
   if (key == '*') pinDigits[--count] = 0;
-  else if (count < 4) pinDigits[count++] = key;
+  else if (count < 6) pinDigits[count++] = key;
   else {
     emitMessage(F("CANCEL"));
     finish("TROPPE CIFRE", LedRed);
     return;
   }
-  char mask[] = "****";
+  char mask[] = "******";
   mask[count] = 0;
   screen("INSERISCI PIN", mask);
 }

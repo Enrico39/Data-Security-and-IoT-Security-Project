@@ -53,8 +53,9 @@ class GatewayControllerTests(unittest.TestCase):
         self.granted_subjects: list[str] = []
 
         self.demo_uid = "04AABBCC"
+        self.demo_pin = "482917"
         self.demo_subject = compute_subject(self.k_pseud, self.demo_uid)
-        self.store.upsert_operator("op-01", self.demo_subject, hash_pin("1234"))
+        self.store.upsert_operator("op-01", self.demo_subject, hash_pin(self.demo_pin))
         self._install_policy(shift_from="08:00", shift_to="16:00", active=True)
 
         self.ctrl = GatewayController(
@@ -118,7 +119,7 @@ class GatewayControllerTests(unittest.TestCase):
     def test_scenario_1_in_shift_granted(self) -> None:
         sid = self._start_session()
         self.assertEqual(self.ctrl.handle_line(f"BADGE_OK {sid} {self.demo_uid}"), f"ASK {sid}")
-        self.assertEqual(self.ctrl.handle_line(f"PIN {sid} 1234"), f"ALLOW {sid}")
+        self.assertEqual(self.ctrl.handle_line(f"PIN {sid} {self.demo_pin}"), f"ALLOW {sid}")
         self.assertEqual(self.granted_subjects, [self.demo_subject])
 
         ev = self._last_event()
@@ -133,13 +134,13 @@ class GatewayControllerTests(unittest.TestCase):
         for _ in range(2):
             sid = self._start_session()
             self.assertEqual(self.ctrl.handle_line(f"BADGE_OK {sid} {self.demo_uid}"), f"ASK {sid}")
-            self.assertEqual(self.ctrl.handle_line(f"PIN {sid} 0000"), f"DENY {sid}")
+            self.assertEqual(self.ctrl.handle_line(f"PIN {sid} 739104"), f"DENY {sid}")
 
         # Ora fuori turno (turno 18:00-20:00, ora locale 11:00)
         self._install_policy(shift_from="18:00", shift_to="20:00", version=2)
         sid = self._start_session()
         self.assertEqual(self.ctrl.handle_line(f"BADGE_OK {sid} {self.demo_uid}"), f"ASK {sid}")
-        self.assertEqual(self.ctrl.handle_line(f"PIN {sid} 1234"), f"DENY {sid}")
+        self.assertEqual(self.ctrl.handle_line(f"PIN {sid} {self.demo_pin}"), f"DENY {sid}")
 
         ev = self._last_event()
         self.assertEqual(ev["type"], "ACCESS_DENIED")
@@ -149,12 +150,13 @@ class GatewayControllerTests(unittest.TestCase):
         op = self.store.get_operator_by_subject(self.demo_subject)
         assert op is not None
         self.assertEqual(op.failed_attempts, 0)
+        self.assertEqual(op.total_failed_attempts, 0)
 
     def test_scenario_3_offline_queue_and_ack(self) -> None:
         self.online = False
         sid = self._start_session()
         self.assertEqual(self.ctrl.handle_line(f"BADGE_OK {sid} {self.demo_uid}"), f"ASK {sid}")
-        self.assertEqual(self.ctrl.handle_line(f"PIN {sid} 1234"), f"ALLOW {sid}")
+        self.assertEqual(self.ctrl.handle_line(f"PIN {sid} {self.demo_pin}"), f"ALLOW {sid}")
 
         ev = self._last_event()
         self.assertFalse(ev["online"])
@@ -164,11 +166,12 @@ class GatewayControllerTests(unittest.TestCase):
         self.assertEqual(removed, 1)
         self.assertEqual(len(self.store.get_unacked_events()), 0)
 
-    def test_pin_lockout_progressive_backoff(self) -> None:
+    def test_pin_lockout_progressive_backoff_and_permanent_lock(self) -> None:
+        # 3 errori -> blocco temporaneo 60 s
         for _ in range(3):
             sid = self._start_session()
             self.assertEqual(self.ctrl.handle_line(f"BADGE_OK {sid} {self.demo_uid}"), f"ASK {sid}")
-            self.assertEqual(self.ctrl.handle_line(f"PIN {sid} 9999"), f"DENY {sid}")
+            self.assertEqual(self.ctrl.handle_line(f"PIN {sid} 739104"), f"DENY {sid}")
 
         # Al 4° tentativo entro 60 s viene negato già a BADGE_OK
         sid = self._start_session()
@@ -177,10 +180,80 @@ class GatewayControllerTests(unittest.TestCase):
         self.assertEqual(ev["reason"], "PIN_LOCKED")
         self.assertEqual(ev["factors"], {"badge": "ok", "pin": "skipped"})
 
-        # Dopo 61 s il blocco si sblocca
+        # Dopo 61 s il blocco temporaneo si sblocca
         self.clock.advance(seconds=61)
+        # Errori 4, 5, 6 -> blocco 5 min (300 s)
+        for _ in range(3):
+            sid = self._start_session()
+            self.assertEqual(self.ctrl.handle_line(f"BADGE_OK {sid} {self.demo_uid}"), f"ASK {sid}")
+            self.assertEqual(self.ctrl.handle_line(f"PIN {sid} 739104"), f"DENY {sid}")
+        self.clock.advance(seconds=301)
+
+        # Errori 7, 8, 9 -> blocco 15 min (900 s)
+        for _ in range(3):
+            sid = self._start_session()
+            self.assertEqual(self.ctrl.handle_line(f"BADGE_OK {sid} {self.demo_uid}"), f"ASK {sid}")
+            self.assertEqual(self.ctrl.handle_line(f"PIN {sid} 739104"), f"DENY {sid}")
+        self.clock.advance(seconds=901)
+
+        # 10° errore consecutivo -> blocco definitivo (FIPS 201-3)
         sid = self._start_session()
         self.assertEqual(self.ctrl.handle_line(f"BADGE_OK {sid} {self.demo_uid}"), f"ASK {sid}")
+        self.assertEqual(self.ctrl.handle_line(f"PIN {sid} 739104"), f"DENY {sid}")
+        op = self.store.get_operator_by_subject(self.demo_subject)
+        assert op is not None
+        self.assertTrue(op.permanently_locked)
+        self.assertEqual(op.total_failed_attempts, 10)
+
+        # Anche dopo 24 ore resta bloccato
+        self.clock.advance(hours=24)
+        self._install_policy(version=2, expires_in_hours=48)
+        sid = self._start_session()
+        self.assertEqual(self.ctrl.handle_line(f"BADGE_OK {sid} {self.demo_uid}"), f"DENY {sid}")
+        self.assertEqual(self._last_event()["reason"], "PIN_LOCKED")
+
+        # Sblocco amministrativo esplicito -> di nuovo abilitato
+        self.assertTrue(self.store.unlock_operator(operator_id="op-01"))
+        sid = self._start_session()
+        self.assertEqual(self.ctrl.handle_line(f"BADGE_OK {sid} {self.demo_uid}"), f"ASK {sid}")
+        self.assertEqual(self.ctrl.handle_line(f"PIN {sid} {self.demo_pin}"), f"ALLOW {sid}")
+
+    def test_pin_format_validation_and_weak_pin_rejection(self) -> None:
+        from crypto_utils import generate_secure_pin, validate_pin
+
+        # Controller rifiuta PIN da 4 cifre (vecchio formato)
+        sid = self._start_session()
+        self.assertEqual(self.ctrl.handle_line(f"BADGE_OK {sid} {self.demo_uid}"), f"ASK {sid}")
+        self.assertEqual(self.ctrl.handle_line(f"PIN {sid} 1234"), f"DENY {sid}")
+
+        # PIN banali rifiutati
+        for bad in (
+            "1234",      # lunghezza errata
+            "1234567",   # lunghezza errata
+            "12345a",    # non numerico
+            "000000",    # tutte uguali
+            "121212",    # varietà <= 2
+            "123123",    # pattern ripetuto
+            "123456",    # sequenza crescente
+            "654321",    # sequenza decrescente
+            "789012",    # sequenza ciclica
+            "147258",    # colonna tastierino
+            "150899",    # data GGMMAA
+            "990815",    # data AAMMGG
+            "199805",    # data AAAAMM
+            "202612",    # data AAAAMM
+        ):
+            ok, _ = validate_pin(bad)
+            self.assertFalse(ok, f"PIN debole accettato erroneamente: {bad}")
+
+        # PIN valido e generatore casuale
+        ok, _ = validate_pin("482917")
+        self.assertTrue(ok)
+        for _ in range(20):
+            generated = generate_secure_pin()
+            self.assertEqual(len(generated), 6)
+            self.assertTrue(generated.isdigit())
+            self.assertTrue(validate_pin(generated)[0])
 
     def test_badge_unknown_revoked_and_policy_expired(self) -> None:
         sid = self._start_session()
@@ -200,7 +273,7 @@ class GatewayControllerTests(unittest.TestCase):
     def test_replay_wrong_session_and_cancel_timeout(self) -> None:
         sid = self._start_session()
         # PIN inviato prima del badge -> ignorato
-        self.assertIsNone(self.ctrl.handle_line(f"PIN {sid} 1234"))
+        self.assertIsNone(self.ctrl.handle_line(f"PIN {sid} {self.demo_pin}"))
         # ID sessione diverso -> ignorato
         self.assertIsNone(self.ctrl.handle_line(f"BADGE_OK 0000000000000000 {self.demo_uid}"))
 
@@ -208,7 +281,7 @@ class GatewayControllerTests(unittest.TestCase):
         self.assertIsNone(self.ctrl.handle_line(f"CANCEL {sid}"))
         self.assertEqual(self._last_event()["reason"], "CANCELLED")
         # Replay del PIN dopo CANCEL -> ignorato
-        self.assertIsNone(self.ctrl.handle_line(f"PIN {sid} 1234"))
+        self.assertIsNone(self.ctrl.handle_line(f"PIN {sid} {self.demo_pin}"))
 
         sid2 = self._start_session()
         self.assertEqual(self.ctrl.handle_line(f"BADGE_OK {sid2} {self.demo_uid}"), f"ASK {sid2}")

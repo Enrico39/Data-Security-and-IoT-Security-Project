@@ -11,9 +11,11 @@ from pathlib import Path
 from typing import Any
 
 # Backoff progressivo sui tentativi PIN errati consecutivi:
-# 3 errori -> 60 s, 6 errori -> 5 min, 9+ errori -> 15 min.
+# 3 errori -> 60 s, 6 errori -> 5 min, 9 errori -> 15 min,
+# 10 errori consecutivi -> blocco definitivo (sblocco solo amministrativo, ref. FIPS 201-3).
 LOCKOUT_STEPS_SECONDS = (60, 300, 900)
 MAX_CONSECUTIVE_FAILS = 3
+MAX_TOTAL_CONSECUTIVE_FAILS = 10
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,8 @@ class OperatorRecord:
     failed_attempts: int
     lock_tier: int
     locked_until: datetime | None
+    total_failed_attempts: int = 0
+    permanently_locked: bool = False
 
 
 @dataclass(frozen=True)
@@ -75,7 +79,9 @@ class GatewayStore:
                 pin_hash TEXT NOT NULL,
                 failed_attempts INTEGER NOT NULL DEFAULT 0,
                 lock_tier INTEGER NOT NULL DEFAULT 0,
-                locked_until TEXT
+                locked_until TEXT,
+                total_failed_attempts INTEGER NOT NULL DEFAULT 0,
+                permanently_locked INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE TABLE IF NOT EXISTS policy_state (
@@ -100,6 +106,19 @@ class GatewayStore:
             );
             """
         )
+        # Migrazione non distruttiva per DB SQLite esistenti creati prima del blocco definitivo.
+        cols = {
+            row["name"]
+            for row in self._conn.execute("PRAGMA table_info(operators)").fetchall()
+        }
+        if "total_failed_attempts" not in cols:
+            self._conn.execute(
+                "ALTER TABLE operators ADD COLUMN total_failed_attempts INTEGER NOT NULL DEFAULT 0"
+            )
+        if "permanently_locked" not in cols:
+            self._conn.execute(
+                "ALTER TABLE operators ADD COLUMN permanently_locked INTEGER NOT NULL DEFAULT 0"
+            )
         self._conn.execute(
             "INSERT OR IGNORE INTO gateway_meta (key, value) VALUES ('last_seq', '0')"
         )
@@ -111,14 +130,19 @@ class GatewayStore:
         with self._lock:
             self._conn.execute(
                 """
-                INSERT INTO operators (operator_id, subject, pin_hash, failed_attempts, lock_tier, locked_until)
-                VALUES (?, ?, ?, 0, 0, NULL)
+                INSERT INTO operators (
+                    operator_id, subject, pin_hash, failed_attempts, lock_tier,
+                    locked_until, total_failed_attempts, permanently_locked
+                )
+                VALUES (?, ?, ?, 0, 0, NULL, 0, 0)
                 ON CONFLICT(operator_id) DO UPDATE SET
                     subject = excluded.subject,
                     pin_hash = excluded.pin_hash,
                     failed_attempts = 0,
                     lock_tier = 0,
-                    locked_until = NULL
+                    locked_until = NULL,
+                    total_failed_attempts = 0,
+                    permanently_locked = 0
                 """,
                 (operator_id, subject, pin_hash),
             )
@@ -138,20 +162,26 @@ class GatewayStore:
             failed_attempts=row["failed_attempts"],
             lock_tier=row["lock_tier"],
             locked_until=_parse_dt(row["locked_until"]),
+            total_failed_attempts=row["total_failed_attempts"],
+            permanently_locked=bool(row["permanently_locked"]),
         )
 
     def is_operator_locked(self, operator_id: str, now_utc: datetime) -> bool:
         with self._lock:
             row = self._conn.execute(
-                "SELECT locked_until FROM operators WHERE operator_id = ?",
+                "SELECT locked_until, permanently_locked FROM operators WHERE operator_id = ?",
                 (operator_id,),
             ).fetchone()
-            if not row or not row["locked_until"]:
+            if not row:
+                return False
+            if row["permanently_locked"]:
+                return True
+            if not row["locked_until"]:
                 return False
             until = _parse_dt(row["locked_until"])
             if until is not None and now_utc < until:
                 return True
-            # Blocco scaduto: libera il campo ma mantiene lock_tier fino a un PIN corretto.
+            # Blocco temporaneo scaduto: libera locked_until ma mantiene lock_tier e total_failed_attempts.
             self._conn.execute(
                 "UPDATE operators SET locked_until = NULL, failed_attempts = 0 WHERE operator_id = ?",
                 (operator_id,),
@@ -159,19 +189,25 @@ class GatewayStore:
             self._conn.commit()
             return False
 
-    def record_pin_failure(self, operator_id: str, now_utc: datetime) -> tuple[int, datetime | None]:
-        """Incrementa gli errori consecutivi e applica il backoff progressivo alla soglia."""
+    def record_pin_failure(self, operator_id: str, now_utc: datetime) -> tuple[int, datetime | None, bool]:
+        """Incrementa gli errori consecutivi, applica backoff progressivo e blocco definitivo a soglia."""
         with self._lock:
             row = self._conn.execute(
-                "SELECT failed_attempts, lock_tier FROM operators WHERE operator_id = ?",
+                "SELECT failed_attempts, lock_tier, total_failed_attempts FROM operators WHERE operator_id = ?",
                 (operator_id,),
             ).fetchone()
             if not row:
-                return 0, None
+                return 0, None, False
             fails = row["failed_attempts"] + 1
+            total_fails = row["total_failed_attempts"] + 1
             tier = row["lock_tier"]
             locked_until: datetime | None = None
-            if fails >= MAX_CONSECUTIVE_FAILS:
+            permanently_locked = False
+            if total_fails >= MAX_TOTAL_CONSECUTIVE_FAILS:
+                permanently_locked = True
+                fails = 0
+                locked_until = None
+            elif fails >= MAX_CONSECUTIVE_FAILS:
                 duration_s = LOCKOUT_STEPS_SECONDS[min(tier, len(LOCKOUT_STEPS_SECONDS) - 1)]
                 locked_until = now_utc + timedelta(seconds=duration_s)
                 fails = 0
@@ -179,30 +215,62 @@ class GatewayStore:
             self._conn.execute(
                 """
                 UPDATE operators
-                SET failed_attempts = ?, lock_tier = ?, locked_until = ?
+                SET failed_attempts = ?, lock_tier = ?, locked_until = ?,
+                    total_failed_attempts = ?, permanently_locked = ?
                 WHERE operator_id = ?
                 """,
                 (
                     fails,
                     tier,
                     format_ts_utc(locked_until) if locked_until else None,
+                    total_fails,
+                    1 if permanently_locked else 0,
                     operator_id,
                 ),
             )
             self._conn.commit()
-            return fails, locked_until
+            return total_fails, locked_until, permanently_locked
 
     def reset_pin_failures(self, operator_id: str) -> None:
         with self._lock:
             self._conn.execute(
                 """
                 UPDATE operators
-                SET failed_attempts = 0, lock_tier = 0, locked_until = NULL
+                SET failed_attempts = 0, lock_tier = 0, locked_until = NULL,
+                    total_failed_attempts = 0
                 WHERE operator_id = ?
                 """,
                 (operator_id,),
             )
             self._conn.commit()
+
+    def unlock_operator(self, operator_id: str | None = None, subject: str | None = None) -> bool:
+        """Sblocco amministrativo esplicito (azzera blocco permanente, temporaneo e contatori)."""
+        if not operator_id and not subject:
+            return False
+        with self._lock:
+            if operator_id:
+                cur = self._conn.execute(
+                    """
+                    UPDATE operators
+                    SET failed_attempts = 0, lock_tier = 0, locked_until = NULL,
+                        total_failed_attempts = 0, permanently_locked = 0
+                    WHERE operator_id = ?
+                    """,
+                    (operator_id,),
+                )
+            else:
+                cur = self._conn.execute(
+                    """
+                    UPDATE operators
+                    SET failed_attempts = 0, lock_tier = 0, locked_until = NULL,
+                        total_failed_attempts = 0, permanently_locked = 0
+                    WHERE subject = ?
+                    """,
+                    (subject,),
+                )
+            self._conn.commit()
+            return cur.rowcount > 0
 
     # --- Policy locale ---
 

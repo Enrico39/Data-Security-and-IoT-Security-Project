@@ -1,6 +1,6 @@
 # Terminale badge e PIN
 
-Aprire `terminal_2fa.ino` in Arduino IDE, selezionare Arduino Uno e installare MFRC522 di Miguel Balboa (compilato con 1.4.12 e Arduino AVR Boards 1.8.8). Il driver OLED nella stessa cartella proviene dallo sketch di banco. Usare il [cablaggio del 26 novembre](../../docs/hardware/current_wiring.md). Il display maschera subito ogni cifra. Il PIN dimostrativo ha quattro cifre, compresi gli eventuali zeri iniziali. Con * si cancella l'ultima cifra, a campo vuoto si annulla. Con # si inviano quattro cifre. Una quinta cifra annulla il tentativo.
+Aprire `terminal_2fa.ino` in Arduino IDE, selezionare Arduino Uno e installare MFRC522 di Miguel Balboa (compilato con 1.4.12 e Arduino AVR Boards 1.8.8). Il driver OLED nella stessa cartella proviene dallo sketch di banco. Usare il [cablaggio del 26 novembre](../../docs/hardware/current_wiring.md). Il display maschera subito ogni cifra. Il PIN dimostrativo ha sei cifre, compresi gli eventuali zeri iniziali. Con * si cancella l'ultima cifra, a campo vuoto si annulla. Con # si inviano sei cifre. Una settima cifra annulla il tentativo.
 
 ## Cosa succede al varco
 
@@ -8,7 +8,7 @@ L’Uno gestisce già badge, tastierino, display e scadenza della sessione. Le r
 
 | Situazione | Esperienza dell’operatore | Esito previsto |
 |---|---|---|
-| Accesso in turno | Su `AVVICINA BADGE` presenta la carta. Dopo `INSERISCI PIN` digita quattro cifre e preme `#`. | Con credenziali valide, ruolo ammesso e turno attivo, compare `ACCESSO CONSENTITO`. Il Pi accende il verde per cinque secondi, poi torna al rosso. L’evento registra la finestra autorizzata del varco simulato. |
+| Accesso in turno | Su `AVVICINA BADGE` presenta la carta. Dopo `INSERISCI PIN` digita sei cifre e preme `#`. | Con credenziali valide, ruolo ammesso e turno attivo, compare `ACCESSO CONSENTITO`. Il Pi accende il verde per cinque secondi, poi torna al rosso. L’evento registra la finestra autorizzata del varco simulato. |
 | Stesse credenziali fuori turno o ruolo insufficiente | Inserisce il PIN corretto e vede `ACCESSO NEGATO`. | Il LED resta rosso. Il Pi registra il motivo della decisione. Il PIN corretto azzera gli errori PIN consecutivi anche in questo caso. |
 | Carta incompatibile o challenge Crypto1 fallita | Vede `BADGE NON ACCETTATO`. Può ripresentare la carta al tentativo successivo. | La sessione si chiude prima della richiesta PIN. |
 | Challenge riuscita, badge sconosciuto o revocato | Vede `ACCESSO NEGATO` prima di digitare il PIN. | Il Pi rifiuta il badge e mantiene il LED rosso. |
@@ -20,7 +20,7 @@ L’Uno gestisce già badge, tastierino, display e scadenza della sessione. Le r
 ### Correggere, annullare e riprovare
 
 - Durante la digitazione, ogni pressione di `*` cancella l’ultima cifra. A campo vuoto, `*` mostra `ANNULLATO` e chiude la sessione.
-- Con meno di quattro cifre, `#` lascia aperto il campo. Con quattro cifre, invia il PIN una sola volta. Dopo la conferma il tastierino attende la decisione. Una quinta cifra prima della conferma mostra `TROPPE CIFRE` e chiude il tentativo.
+- Con meno di sei cifre, `#` lascia aperto il campo. Con sei cifre, invia il PIN una sola volta. Dopo la conferma il tastierino attende la decisione. Una settima cifra prima della conferma mostra `TROPPE CIFRE` e chiude il tentativo.
 - I 30 secondi decorrono dal successo della challenge e comprendono digitazione e attesa della risposta. Una correzione non riavvia il timer. Un annullamento o una scadenza prima della verifica non consuma un tentativo PIN.
 - La schermata finale dura cinque secondi. Poi il terminale attende che il Pi prepari una nuova sessione prima di chiedere il badge.
 
@@ -41,7 +41,7 @@ USB interna fidata, 9600 baud, 8N1, righe ASCII con solo LF. Il Pi deve avere ac
 | Entrambe | `CANCEL id` | Chiusura del tentativo corrente. |
 | Uno → Pi | `TIMEOUT id` | Termine dei 30 secondi dal badge, compresa l'attesa della decisione. |
 
-Esempio da banco: dopo READY inviare `ARM 0000000000000001`, presentare la carta, attendere BADGE_OK e inviare `ASK 0000000000000001`. Digitare quattro cifre fittizie e #. Dopo la riga PIN inviare `DENY 0000000000000001`. Per provare il solo display di consenso ripetere dopo READY con un nuovo ID e ALLOW. Un comando manuale simula il Pi.
+Esempio da banco: dopo READY inviare `ARM 0000000000000001`, presentare la carta, attendere BADGE_OK e inviare `ASK 0000000000000001`. Digitare sei cifre fittizie e #. Dopo la riga PIN inviare `DENY 0000000000000001`. Per provare il solo display di consenso ripetere dopo READY con un nuovo ID e ALLOW. Un comando manuale simula il Pi.
 
 Il parser ignora righe fuori fase, con ID errato, caratteri di controllo o oltre 31 byte. Dopo un esito il display lo mantiene cinque secondi. Il Pi deve invalidare ogni sessione su reset, scadenza o perdita del collegamento. Alla riconnessione deve azzerare l'Uno e attendere READY. L'Uno non rileva autonomamente una disconnessione USB con alimentazione separata. Il protocollo si affida al Pi per l'unicità degli ID e al perimetro fisico per l'autenticità dei messaggi. Una modifica che produce un altro comando valido sul bus fidato può essere accettata.
 

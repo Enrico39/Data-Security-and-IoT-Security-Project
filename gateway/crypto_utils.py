@@ -155,3 +155,62 @@ def verify_pin(pin_hash: str, pin: str) -> bool:
         return PIN_HASHER.verify(pin_hash, pin)
     except (VerifyMismatchError, VerificationError, InvalidHash):
         return False
+
+
+PIN_LENGTH = 6
+
+# Pattern geometrici comuni sul tastierino 3x4 (colonne, diagonali).
+_KEYPAD_PATTERNS = frozenset({
+    "147258", "258369", "258147", "369258",
+    "147852", "963852", "741852", "852963",
+    "159357", "357159", "753951", "951753",
+    "123654", "456321", "789654", "654321",
+})
+
+
+def _is_sequential(pin: str) -> bool:
+    """True se le cifre formano una sequenza crescente o decrescente (passo +1/-1 mod 10)."""
+    diffs = {(int(pin[i + 1]) - int(pin[i])) % 10 for i in range(len(pin) - 1)}
+    return diffs in ({1}, {9})
+
+
+def _looks_like_date(pin: str) -> bool:
+    """True se il PIN ha forma di data GGMMAA, AAMMGG o AAAAMM (anni 1900-2099)."""
+    a, b, c = int(pin[0:2]), int(pin[2:4]), int(pin[4:6])
+    # GGMMAA (giorno 01-31, mese 01-12)
+    if 1 <= a <= 31 and 1 <= b <= 12:
+        return True
+    # AAMMGG (mese 01-12, giorno 01-31)
+    if 1 <= b <= 12 and 1 <= c <= 31:
+        return True
+    # AAAAMM (anno 1900-2099, mese 01-12)
+    year4 = int(pin[0:4])
+    if 1900 <= year4 <= 2099 and 1 <= c <= 12:
+        return True
+    return False
+
+
+def validate_pin(pin: str) -> tuple[bool, str]:
+    """Valida formato (6 cifre) e rifiuta PIN banali (ripetuti, sequenze, pattern, date)."""
+    if len(pin) != PIN_LENGTH or not pin.isascii() or not pin.isdigit():
+        return False, f"il PIN deve essere di esattamente {PIN_LENGTH} cifre numeriche"
+    if len(set(pin)) <= 2:
+        return False, "PIN troppo debole (cifre ripetute o varietà insufficiente)"
+    if pin[:3] == pin[3:]:
+        return False, "PIN troppo debole (pattern ripetuto)"
+    if _is_sequential(pin):
+        return False, "PIN troppo debole (sequenza numerica)"
+    if pin in _KEYPAD_PATTERNS:
+        return False, "PIN troppo debole (pattern da tastierino)"
+    if _looks_like_date(pin):
+        return False, "PIN troppo debole (sembra una data)"
+    return True, ""
+
+
+def generate_secure_pin() -> str:
+    """Genera un PIN casuale crittografico di 6 cifre conforme a validate_pin()."""
+    while True:
+        candidate = f"{secrets.randbelow(10 ** PIN_LENGTH):0{PIN_LENGTH}d}"
+        ok, _ = validate_pin(candidate)
+        if ok:
+            return candidate

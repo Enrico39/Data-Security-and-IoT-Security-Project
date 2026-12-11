@@ -20,7 +20,7 @@ log = logging.getLogger("gateway.controller")
 PROTOCOL_CONTEXT = "unisa-ac/event/v1"
 SCHEMA_VERSION = 1
 UID_RE = re.compile(r"^[0-9A-F]{8}$|^[0-9A-F]{14}$|^[0-9A-F]{20}$")
-PIN_RE = re.compile(r"^\d{4}$")
+PIN_RE = re.compile(r"^\d{6}$")
 
 
 @dataclass
@@ -299,7 +299,13 @@ class GatewayController:
 
         pin_ok = verify_pin(operator.pin_hash, pin_digits)
         if not pin_ok:
-            self._store.record_pin_failure(operator_id, now)
+            total_fails, _locked_until, permanently_locked = self._store.record_pin_failure(operator_id, now)
+            if permanently_locked:
+                log.warning(
+                    "Operatore %s bloccato definitivamente dopo %d errori PIN consecutivi",
+                    operator_id,
+                    total_fails,
+                )
             self._record_event(
                 event_type="ACCESS_DENIED",
                 subject=subject,

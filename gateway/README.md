@@ -4,7 +4,7 @@ Servizio Python del controllore al varco (Pi 1). Comunica via USB seriale con l'
 
 ## Caratteristiche di sicurezza implementate
 
-- **PIN con Argon2id** (`19 MiB`, `t=2`, `p=1` — minimo OWASP, misurato ~2,0 s reali su Pi Zero W `armv6l`) + backoff progressivo sui tentativi errati (3 errori → 60 s, 6 → 5 min, 9+ → 15 min) persistito in SQLite.
+- **PIN a 6 cifre con Argon2id** (`19 MiB`, `t=2`, `p=1` — minimo OWASP, misurato ~2,0 s reali su Pi Zero W `armv6l`), generazione casuale sicura e blocco dei PIN banali in `provision.py`, più backoff progressivo sui tentativi errati (3 errori → 60 s, 6 → 5 min, 9 → 15 min) e **blocco definitivo al 10° errore consecutivo** (sblocco solo amministrativo via `provision.py unlock`, riferimento FIPS 201-3 / NIST SP 800-73-4), persistito in SQLite.
 - **Pseudonimizzazione a chiave:** `subject = hex(HMAC-SHA256(K_pseud, UID_MAIUSCOLO))`. Nessun PIN o UID viene mai scritto nei log o negli eventi.
 - **Firma alla fonte:** `ECDSA P-256` (`ES256`) con `SHA-256` e canonicalizzazione `RFC 8785`, codifica DER + base64 (`cryptography` + `rfc8785`). Misurato ~200 ms su Pi Zero W.
 - **Coda offline persistente:** `seq` strettamente crescente salvato in SQLite (`WAL` + `synchronous=FULL`), ritrasmissione ordinata su MQTT `QoS 1` e pulizia solo dopo `acked_up_to` dal backend.
@@ -40,8 +40,13 @@ chmod 600 .env
 # 1. Inizializza chiavi (secrets/), chiave pubblica (data/public_key.pem) e policy
 .venv/bin/python provision.py init
 
-# 2. Registra un operatore fittizio (sostituire <UID_HEX> con il badge di banco)
-.venv/bin/python provision.py add-operator --id op-01 --uid <UID_HEX> --pin 1234 --role technician
+# 2. Registra un operatore fittizio (PIN di 6 cifre generato casualmente; sostituire <UID_HEX> con il badge di banco)
+.venv/bin/python provision.py add-operator --id op-01 --uid <UID_HEX> --role technician
+# Oppure con PIN manuale di 6 cifre non banale:
+.venv/bin/python provision.py add-operator --id op-01 --uid <UID_HEX> --pin 482917 --role technician
+
+# Sblocco amministrativo dopo blocco PIN definitivo (10 errori consecutivi):
+.venv/bin/python provision.py unlock --id op-01
 
 # Scenario 1 (in turno, 00:00-23:59):
 .venv/bin/python provision.py set-shift --role technician --from 00:00 --to 23:59
