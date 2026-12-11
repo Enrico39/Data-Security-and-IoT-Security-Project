@@ -84,6 +84,7 @@ cd ~/progetto/backend
 bash scripts/setup-besu.sh
 
 # 3. PKI locale ECDSA P-256 per MQTT TLS 1.3 + mTLS
+#    (ca.key viene salvata in infra/pki/, fuori dal container del broker)
 bash scripts/setup-mtls.sh <IP_WINDOWS>
 
 # 4. Chiave ECDSA P-256 dedicata alla firma delle policy
@@ -124,7 +125,7 @@ docker compose ps
 Attendere ~15 secondi finché `ac-besu` risulta `Up ... (healthy)`.
 
 ```bash
-# Installa dipendenze e lancia i test del backend (attesi: 88/88)
+# Installa dipendenze e lancia i test del backend (attesi: 100/100)
 npm ci --ignore-scripts
 npm test
 
@@ -138,7 +139,7 @@ rm -f /tmp/deploy.txt
 grep ^ANCHOR_ADDRESS ../backend/.env
 ```
 
-*(Non eseguire `check-besu.ts` dopo aver avviato il backend; non impostare `RETENTION_SECONDS` se non si vuole che gli eventi vengano cancellati automaticamente dopo pochi minuti.)*
+*(Non eseguire `check-besu.ts` dopo aver avviato il backend; non impostare `RETENTION_SECONDS` se non si vuole che gli eventi vengano cancellati automaticamente dopo pochi minuti, a meno di voler dimostrare la cancellazione a scadenza e i blocchi di conservazione per indagini dalla dashboard.)*
 
 ---
 
@@ -154,7 +155,7 @@ Log attesi: `connesso a MongoDB` (`gateway_keys: 3`), `ancoraggio attivo`, `conn
 ### Terminale WSL 2 — Dashboard Auditor React (`http://127.0.0.1:5173`)
 ```bash
 cd ~/progetto/frontend
-npm ci
+npm ci --ignore-scripts
 npm run dev
 ```
 Aprire **http://127.0.0.1:5173** nel browser su Windows. Per il login leggere il token con:
@@ -223,7 +224,7 @@ Se il PC cambia rete e ottiene un nuovo `<IP_WINDOWS>`, rigenerare solo i certif
 ```bash
 cd ~/progetto/backend
 bash scripts/setup-mtls.sh <NUOVO_IP_WINDOWS>
-docker compose -f docker-compose.yml -f docker-compose.mtls.yml restart mosquitto
+docker compose -f docker-compose.yml -f docker-compose.mtls.yml up -d --force-recreate mosquitto
 ```
 
 ---
@@ -236,3 +237,24 @@ docker compose -f docker-compose.yml -f docker-compose.mtls.yml restart mosquitt
    cd ~/progetto/backend
    docker compose -f docker-compose.yml -f docker-compose.mtls.yml stop
    ```
+
+---
+
+## 9. Promemoria prima della demo / esame
+
+- **Badge e PIN restano salvati sulla Pi:** operatori, badge e hash Argon2id dei PIN (6 cifre) sono in `gateway/data/gateway.db` e **non scadono** né vanno riregistrati a ogni riavvio. Ogni Raspberry Pi ha però il proprio database locale (`gateway.db` + `k_pseud.bin`): se si cambia Pi (es. da `gw-01` a `gw-02`), i badge vanno registrati anche sull'altra Pi con `provision.py add-operator --id <op> --uid <UID_HEX> --role technician` (genera un PIN casuale sicuro di 6 cifre) oppure aggiungendo `--pin <6_cifre>` non banale.
+- **Blocco definitivo dopo 10 errori PIN consecutivi:** dopo i backoff temporanei (3 → 60 s, 6 → 5 min, 9 → 15 min), al 10° errore consecutivo l'operatore resta bloccato definitivamente (`PIN_LOCKED`, rif. FIPS 201-3). Per sbloccarlo dalla Pi: `provision.py unlock --id <op>` (oppure `--uid <UID_HEX>`).
+- **La policy scade dopo 24 ore (fail-closed):** per limitare la finestra offline in caso di revoca di un operatore, la policy locale ha un campo `expires_at` (default 24 h da `provision.py init`). Nota: `add-operator` e `set-shift` **non** rinnovano `expires_at`. Se al momento della demo/esame il varco risponde `POLICY_EXPIRED`, rinnovare la policy inviandone una nuova firmata dal backend via MQTT (con `version` strettamente maggiore di quella attuale e nuovo `expires_at`):
+  ```bash
+  cd ~/progetto/backend
+  npm run publish-policy -- <gateway_id> <percorso_policy.json>
+  ```
+  Il gateway la verifica in ES256 e la applica al volo senza riavviarsi.
+- **Aggiornamento da certificati mTLS precedenti:** se `ca.key` si trova ancora in `backend/infra/mosquitto/certs/`, spostarla fuori dal container senza rigenerare i certificati:
+  ```bash
+  cd ~/progetto/backend
+  mkdir -p infra/pki && mv infra/mosquitto/certs/ca.key infra/pki/
+  docker compose -f docker-compose.yml -f docker-compose.mtls.yml up -d --force-recreate mosquitto
+  ```
+- **Orologio del Pi sincronizzato:** il Pi Zero W non ha RTC a batteria; verificare sempre `timedatectl` → `System clock synchronized: yes`.
+- **Collegare temporaneamente la Pi a un secondo PC senza toccare `.env`:** copiare i certificati del secondo PC in una sottocartella separata (es. `gateway/secrets/altro_pc/`) e lanciare `main.py` passando `MQTT_HOST`, `MQTT_CA_CERT`, `MQTT_CLIENT_CERT`, `MQTT_CLIENT_KEY` e `POLICY_PUBLIC_KEY` inline sulla riga di comando; al riavvio successivo con `.venv/bin/python main.py` la Pi tornerà automaticamente al PC principale.
