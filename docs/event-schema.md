@@ -85,7 +85,7 @@ L'evento viaggia come JSON UTF-8, in una busta che separa il contenuto dalla fir
 
 `BADGE_UNKNOWN`, `BADGE_REVOKED`, `PIN_WRONG`, `PIN_LOCKED`, `OUT_OF_SHIFT`, `ROLE_NOT_ALLOWED`, `POLICY_EXPIRED`, `TIMEOUT`, `CANCELLED` (l'utente ha annullato con `*`).
 
-`PIN_LOCKED` indica che l'operatore è nel periodo di blocco dopo troppi PIN errati consecutivi, secondo la [politica dei tentativi del gateway](../gateway/README.md#caratteristiche-di-sicurezza-implementate): blocco progressivo, persistito in SQLite. In questo caso il PIN non viene chiesto e `factors.pin` vale `skipped`.
+`PIN_LOCKED` indica che l'operatore è nel periodo di blocco temporaneo o in blocco definitivo dopo troppi PIN errati consecutivi (sblocco amministrativo al 10° errore), secondo la [politica dei tentativi del gateway](../gateway/README.md#caratteristiche-di-sicurezza-implementate), persistita in SQLite. In questo caso il PIN non viene chiesto e `factors.pin` vale `skipped`.
 
 ### 2.3 Esiti dei fattori per caso
 

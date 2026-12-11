@@ -1,5 +1,7 @@
 # Guida: collegare il Raspberry Pi al backend e alla blockchain
 
+> **Nota (11 dicembre 2026):** questa guida documenta il collegamento iniziale tramite **tunnel SSH** sul listener locale (`1884`). Per il collegamento diretto in **TLS 1.3 con mTLS** sulla porta `8883` (senza tunnel SSH, con `ca.key` in `backend/infra/pki/` e distribuzione firmata delle policy), fare riferimento a [`docs/guida-setup-windows.md`](guida-setup-windows.md) (i comandi WSL valgono invariati su Linux e macOS) e a [`backend/README.md`](../backend/README.md).
+
 Questa guida permette a chiunque del gruppo di riprodurre sul proprio PC l'intera catena del progetto:
 
 **terminale → Raspberry Pi (gateway `gw-01`) → Mosquitto → backend → MongoDB → Besu (`AuditAnchor`)**

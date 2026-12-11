@@ -46,7 +46,7 @@ Il varco dà luogo a tre trattamenti distinti, perché hanno finalità, basi giu
 | **Categorie di dati** | UID del badge (letto e subito trasformato nello pseudonimo, non conservato); PIN (trasmesso dal terminale al gateway sulla seriale locale, verificato e non conservato in chiaro); ruolo e turni dell'addetto; stato di blocco dopo PIN errati. **Nessun dato biometrico, nessun dato relativo alla salute.** |
 | **Destinatari** | Nessuno: la decisione avviene sul gateway. L'esito alimenta il trattamento T2. |
 | **Trasferimenti extra-UE** | Nessuno. |
-| **Conservazione** | I dati della singola sessione (UID, PIN digitato) esistono solo in memoria durante la sessione, che si chiude con la decisione o allo scadere del tempo di attesa del terminale. Lo stato di blocco dopo PIN errati resta finché scade il periodo di blocco. |
+| **Conservazione** | I dati della singola sessione (UID, PIN digitato) esistono solo in memoria durante la sessione, che si chiude con la decisione o allo scadere del tempo di attesa del terminale. Lo stato di blocco dopo PIN errati resta finché scade il periodo di blocco temporaneo oppure, al raggiungimento della soglia di blocco definitivo (10 errori consecutivi), fino allo sblocco amministrativo. |
 | **Sistemi** | Terminale Arduino Uno (`firmware/terminal_2fa/`), gateway Raspberry Pi (`gateway/`). |
 
 ### T2 — Registro di audit degli accessi

@@ -5,8 +5,8 @@ Progetto universitario congiunto di **Sicurezza dei Dati** e **IoT Security**: p
 ## Architettura in breve
 
 - **Terminale utente (Arduino Uno)** — Lettore NFC RC522, tastierino 3×4 (collegamento diretto, senza 74HC595), display OLED e LED bicolore provvisorio su D5/D6; comunica via USB seriale locale con il Raspberry Pi.
-- **Gateway locale (Raspberry Pi Zero W)** — Servizio Python (`gateway/`) con SQLite: gestisce sessioni brevi, verifica PIN (`Argon2id`), applica la policy locale (ruolo, turno, revoca, scadenza), comanda il LED rosso/verde (finestra simulata di 5 s), pseudonimizza l'operatore (`HMAC-SHA256`) e firma gli eventi (`ECDSA P-256` su JSON canonico `RFC 8785`).
-- **Backend PC (`backend/`) e Dashboard Auditor (`frontend/`)** — Mosquitto + MongoDB + Node.js/Express + React/Vite. Riceve gli eventi via MQTT (`QoS 1`, tunnel SSH in attesa di mTLS), verifica firme e sequenze, deduplica, conferma `acked_up_to`, rileva allarmi `PIN_FAILURE_BURST`, ancora i lotti su Besu, gestisce la cancellazione a scadenza (`RETENTION_SECONDS`) ed espone la console auditor protetta da token Bearer (senza mai esporre il `nonce`).
+- **Gateway locale (Raspberry Pi Zero W)** — Servizio Python (`gateway/`) con SQLite: gestisce sessioni brevi, verifica PIN a 6 cifre (`Argon2id` + backoff progressivo e blocco definitivo al 10° errore), applica la policy locale firmata (ruolo, turno, revoca, scadenza), comanda il LED rosso/verde (finestra simulata di 5 s), pseudonimizza l'operatore (`HMAC-SHA256`) e firma gli eventi (`ECDSA P-256` deterministico `RFC 6979` su JSON canonico `RFC 8785`).
+- **Backend PC (`backend/`) e Dashboard Auditor (`frontend/`)** — Mosquitto (TLS 1.3 con **mTLS** e `ca.key` isolata in `backend/infra/pki/`) + MongoDB + Node.js/Express + React/Vite. Riceve gli eventi via MQTT (`QoS 1`), verifica firme e sequenze, deduplica, conferma `acked_up_to`, distribuisce policy firmate (`ES256`), rileva allarmi `PIN_FAILURE_BURST`, ancora i lotti su Besu, gestisce la cancellazione a scadenza (`RETENTION_SECONDS`) con blocchi di conservazione per indagini ed espone la console auditor protetta da token Bearer (senza mai esporre il `nonce`).
 - **Registro on-chain (`blockchain/`, Hyperledger Besu permissioned + Solidity/Hardhat)** — Contratto `AuditAnchor` che registra commitment GDPR-compliant (Merkle tree `RFC 6962` + `nonce` off-chain), stato di cancellazione (`eraseBatch`) e accessi di audit con finalità dichiarata (`notifyAccess`).
 
 ## Struttura del repository
@@ -24,7 +24,7 @@ Progetto universitario congiunto di **Sicurezza dei Dati** e **IoT Security**: p
 ## Documenti principali
 
 - [Linee guida architetturali e scelte crittografiche](architecture_guidelines.md)
-- [Guida pratica di integrazione Pi → Mosquitto → Backend → Besu](docs/guida-integrazione-gateway.md)
+- [Guida pratica di integrazione Pi → Mosquitto → Backend → Besu](docs/guida-integrazione-gateway.md) · [Guida setup Windows/WSL2 con mTLS](docs/guida-setup-windows.md)
 - [Verbale prove end-to-end su hardware reale (9 dicembre 2026)](docs/prove-integrazione-2026-12-09.md)
 - [Pacchetto conformità GDPR e DPIA (scenario laboratorio BSL-3)](docs/compliance/README.md)
 - [Formato degli eventi, firme, policy e ancoraggio on-chain](docs/event-schema.md)
