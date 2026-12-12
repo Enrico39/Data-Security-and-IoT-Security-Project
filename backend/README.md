@@ -30,6 +30,7 @@ backend/
 ├── scripts/
 │   ├── replay-vectors.js     gateway simulato: pubblica docs/test-vectors sul broker
 │   ├── check-db.sh           controllo del database con l'utente applicativo
+│   ├── admin-access-log.js   registro degli accessi degli amministratori di sistema
 │   ├── prove-event.js        prova di inclusione di un evento, verificata contro Besu
 │   └── setup-besu.sh         generazione di chiavi, genesis e permessi della rete Besu
 ├── docker-compose.yml        Mosquitto, MongoDB e Besu
@@ -75,6 +76,30 @@ Soglia e intervallo si possono cambiare in `.env` con `ALERT_PIN_FAILURES` e `AL
 **Conservazione.** Un allarme deriva dagli eventi e non deve sopravvivere loro. Quando la cancellazione a scadenza è attiva, gli allarmi i cui eventi sono tutti scaduti vengono cancellati nello stesso giro.
 
 Gli allarmi si consultano e si chiudono dalla dashboard dell'auditor (vedi sotto), oppure si vedono con `bash scripts/check-db.sh`.
+
+## Registro degli accessi degli amministratori di sistema
+
+Il provvedimento del Garante del 27 novembre 2008 chiede di registrare gli accessi degli amministratori di sistema, con registrazioni complete, inalterabili, con integrità verificabile e conservate almeno sei mesi. MongoDB Community non ha il registro di audit della versione Enterprise, quindi `scripts/admin-access-log.js` ricava gli accessi da due fonti:
+
+- **log di MongoDB:** accessi riusciti degli utenti diversi da quello applicativo (cioè degli amministratori) e accessi falliti di qualunque utente, con utente, database e indirizzo;
+- **eventi Docker:** i comandi avviati con `docker exec` nei container del progetto. Si registra solo il nome del programma, mai gli argomenti, che potrebbero contenere una password.
+
+Ogni voce contiene l'hash della precedente (catena di hash, calcolata sulla forma canonica RFC 8785): modificare, togliere o riordinare una voce spezza la catena.
+
+```bash
+npm run admin-log                 # raccoglie i nuovi accessi
+npm run admin-log -- --verify     # verifica la catena e stampa l'ultimo hash
+npm run admin-log -- --show 20    # mostra le ultime 20 voci
+```
+
+Il registro sta in `infra/admin-log/access.jsonl`, escluso da Git e con permessi `0600`.
+
+Limiti, da tenere presenti:
+
+- **Raccolta periodica.** Docker conserva i log di un container finché il container esiste e solo gli eventi recenti: la raccolta va lanciata a ogni sessione di lavoro e, su un server, ogni 15 minuti con cron (`*/15 * * * * cd <percorso>/backend && npm run admin-log`).
+- **Fine della catena.** La catena rileva modifiche all'interno, ma non la cancellazione delle ultime voci. Per questo l'ultimo hash stampato va annotato periodicamente fuori dal PC, per esempio dal DPO.
+- **Account, non persona.** Il registro riporta l'account usato (`root`), non chi lo ha usato: in un sistema reale ogni amministratore avrebbe un account proprio, come chiede il provvedimento.
+- **Conservazione.** Almeno sei mesi, come da provvedimento; la cancellazione delle voci più vecchie non è automatica.
 
 ## API della dashboard dell'auditor
 

@@ -1,0 +1,97 @@
+/**
+ * @file Test del registro degli accessi degli amministratori (src/admin-log.js).
+ *
+ * Le righe di prova riproducono il formato reale del log di MongoDB 8 e degli
+ * eventi Docker; nomi utente e indirizzi sono fittizi.
+ */
+
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { describe, it } from 'node:test';
+
+import { GENESIS, chainEntries, healthcheckCommand, parseDockerEvent, parseMongoLine, verifyChain } from '../src/admin-log.js';
+
+const hashRaw = (s) => createHash('sha256').update(s).digest('hex');
+
+/** Riga del log di MongoDB per un'autenticazione. */
+function mongoAuth(id, user, date = '2026-12-10T13:14:58.803+00:00') {
+  const msg = id === 5286306 ? 'Successfully authenticated' : 'Failed to authenticate';
+  return JSON.stringify({
+    t: { $date: date }, s: 'I', c: 'ACCESS', id, ctx: 'conn2', msg,
+    attr: { client: '172.19.0.1:39922', mechanism: 'SCRAM-SHA-256', user, db: 'admin', result: 0 },
+  });
+}
+
+/** Evento Docker per un docker exec. */
+function dockerExec(name, action, timeNano = 1796907989123456789) {
+  return JSON.stringify({ Type: 'container', Action: action, Actor: { ID: 'abc', Attributes: { name } }, timeNano });
+}
+
+describe('registro degli accessi degli amministratori', () => {
+  it('registra gli accessi riusciti degli amministratori e salta quelli del backend', () => {
+    const admin = parseMongoLine(mongoAuth(5286306, 'root'), 'app_user', hashRaw);
+    assert.equal(admin.action, 'login_ok');
+    assert.equal(admin.account, 'root');
+    assert.equal(admin.client, '172.19.0.1:39922');
+    assert.equal(admin.at, '2026-12-10T13:14:58.803Z');
+    assert.equal(parseMongoLine(mongoAuth(5286306, 'app_user'), 'app_user', hashRaw), null);
+  });
+
+  it('registra gli accessi falliti di qualunque utente', () => {
+    const failed = parseMongoLine(mongoAuth(5286307, 'app_user'), 'app_user', hashRaw);
+    assert.equal(failed.action, 'login_failed');
+  });
+
+  it('ignora le altre righe del log', () => {
+    const other = JSON.stringify({ t: { $date: '2026-12-10T13:14:58.760+00:00' }, c: 'ACCESS', id: 10483900, msg: 'Connection not authenticating' });
+    assert.equal(parseMongoLine(other, 'app_user', hashRaw), null);
+    assert.equal(parseMongoLine('non è JSON', 'app_user', hashRaw), null);
+  });
+
+  it('registra docker exec nei container del progetto senza gli argomenti', () => {
+    const e = parseDockerEvent(dockerExec('ac-mongo', 'exec_start: mongosh -u root -p segreto'), hashRaw);
+    assert.equal(e.container, 'ac-mongo');
+    assert.equal(e.command, 'mongosh');
+    assert.equal(JSON.stringify(e).includes('segreto'), false);
+    assert.equal(e.at, '2026-12-10T13:06:29.123Z');
+    assert.equal(parseDockerEvent(dockerExec('altro', 'exec_start: sh'), hashRaw), null);
+    assert.equal(parseDockerEvent(dockerExec('ac-mongo', 'start'), hashRaw), null);
+  });
+
+  it('scarta i controlli di salute di Docker ma non gli altri exec nello stesso container', () => {
+    // Controllo di salute reale dell'immagine hyperledger/besu.
+    const hc = healthcheckCommand({ Test: ['CMD-SHELL', 'bash -c "[ -f /tmp/pid ]"'] });
+    assert.equal(hc, '/bin/sh -c bash -c "[ -f /tmp/pid ]"');
+    const checks = new Map([['ac-besu', hc]]);
+    assert.equal(parseDockerEvent(dockerExec('ac-besu', `exec_start: ${hc}`), hashRaw, checks), null);
+    const admin = parseDockerEvent(dockerExec('ac-besu', 'exec_start: sh'), hashRaw, checks);
+    assert.equal(admin.command, 'sh');
+    assert.equal(healthcheckCommand(null), null);
+    assert.equal(healthcheckCommand({ Test: ['CMD', 'curl', '-f', 'http://x'] }), 'curl -f http://x');
+  });
+
+  it('collega le voci in una catena verificabile', () => {
+    const a = parseMongoLine(mongoAuth(5286306, 'root', '2026-12-10T10:00:00.000+00:00'), 'app_user', hashRaw);
+    const b = parseDockerEvent(dockerExec('ac-mongo', 'exec_start: sh -c x', 1796904000000000000), hashRaw);
+    const first = chainEntries([a], null);
+    assert.equal(first[0].prev, GENESIS);
+    const second = chainEntries([b], first[0]);
+    assert.equal(second[0].seq, 2);
+    assert.equal(second[0].prev, first[0].hash);
+    const result = verifyChain([...first, ...second]);
+    assert.equal(result.ok, true);
+    assert.equal(result.lastHash, second[0].hash);
+  });
+
+  it('rileva una voce modificata, tolta o riordinata', () => {
+    const lines = [1, 2, 3].map((i) => mongoAuth(5286306, `admin${i}`, `2026-12-10T10:0${i}:00.000+00:00`));
+    const chain = chainEntries(lines.map((l) => parseMongoLine(l, 'app_user', hashRaw)), null);
+
+    const changed = chain.map((r) => ({ ...r }));
+    changed[1].account = 'qualcun-altro';
+    assert.deepEqual(verifyChain(changed), { ok: false, at: 2, reason: 'contenuto modificato' });
+
+    assert.equal(verifyChain([chain[0], chain[2]]).ok, false);
+    assert.equal(verifyChain([chain[1], chain[0], chain[2]]).ok, false);
+  });
+});

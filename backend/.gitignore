@@ -3,6 +3,7 @@
 infra/mosquitto/passwd
 infra/mosquitto/certs/
 infra/pki/
+infra/admin-log/
 infra/policy/
 infra/besu/genesis.json
 infra/besu/node.key

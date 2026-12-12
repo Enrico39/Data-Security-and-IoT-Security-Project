@@ -102,7 +102,7 @@ Le misure tecniche e organizzative saranno descritte in dettaglio nel documento 
 - **Autenticazione e integrità:** ogni evento è firmato dal gateway (ECDSA P-256) e verificato dal backend. Duplicati, alterazioni e replay di eventi già cancellati vengono rifiutati.
 - **Inalterabilità dimostrabile:** i lotti di eventi sono ancorati su una blockchain permissioned con commitment non ricollegabili; ogni evento ha una prova di inclusione verificabile.
 - **Controllo degli accessi ai sistemi:** broker MQTT con utenti e ACL per gateway; database con utente applicativo a privilegio minimo; servizi esposti solo in locale; rete Besu con permissioning degli account.
-- **Amministratori di sistema:** designazione individuale e registrazione dei loro accessi ai sistemi, conservata per almeno sei mesi, come prescritto dal provvedimento del Garante del 27 novembre 2008. **Da attuare** nello scenario: il prototipo non registra ancora gli accessi degli amministratori.
+- **Amministratori di sistema:** designazione individuale e registrazione dei loro accessi ai sistemi, conservata per almeno sei mesi, come prescritto dal provvedimento del Garante del 27 novembre 2008. Il prototipo registra gli accessi a MongoDB degli utenti diversi da quello applicativo, gli accessi falliti e i comandi `docker exec` nei container, in un registro con catena di hash verificabile (`npm run admin-log`); la designazione individuale è una misura organizzativa dello scenario.
 - **Limitazione della conservazione:** cancellazione automatica a 12 mesi, con dichiarazione on-chain.
 - **Trasparenza verso i lavoratori:** informativa specifica sul varco prima dell'attivazione (art. 13 GDPR e art. 4, comma 3, Statuto dei lavoratori), integrata nella formazione sul rischio biologico prevista dall'art. 278 TUSL. **Da redigere.**
 
@@ -117,7 +117,7 @@ Le misure tecniche e organizzative saranno descritte in dettaglio nel documento 
 | Rilevazione di PIN errati ripetuti | Implementata nel backend (`backend/src/alerts.js`); gli allarmi si chiudono dalla dashboard con una motivazione |
 | Cancellazione delle credenziali 12 mesi dopo la revoca | Da implementare: oggi la revoca disattiva l'addetto ma non lo cancella |
 | Conservazione oltre i 12 mesi per incidenti (blocchi di conservazione) | Implementata (`backend/src/anchor/retention.js`, `backend/src/api.js`, scheda "Conservazioni" della dashboard) |
-| Registro degli accessi degli amministratori di sistema | Da attuare |
+| Registro degli accessi degli amministratori di sistema | Implementato (`backend/src/admin-log.js`, `npm run admin-log`); registra l'account, non la persona, e va raccolto periodicamente |
 | Informativa ai lavoratori | Da redigere |
 
 ---
