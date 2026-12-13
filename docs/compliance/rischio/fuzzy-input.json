@@ -1,0 +1,261 @@
+{
+  "_descrizione": "Ingressi dell'analisi del rischio fuzzy (Lezione 10, slide sullo schema Fattibilità/Impatto). Ogni minaccia del modello delle minacce (04-modello-minacce.md) è descritta con le metriche di sfruttabilità di CVSS v3.1 e con gravità e controllabilità su scala 1-4. I valori descrivono il sistema con le misure attuali. Lo script rischio_fuzzy.py calcola fattibilità, impatto e rischio.",
+  "metriche_cvss": {
+    "_fonte": "FIRST, Common Vulnerability Scoring System v3.1: Specification Document, sezione 7.4 (valori delle metriche).",
+    "V": {
+      "N": 0.85,
+      "A": 0.62,
+      "L": 0.55,
+      "P": 0.2,
+      "_legenda": "Vettore: N rete, A rete adiacente, L locale, P fisico"
+    },
+    "C": {
+      "L": 0.77,
+      "H": 0.44,
+      "_legenda": "Complessità: L bassa, H alta"
+    },
+    "P": {
+      "N": 0.85,
+      "L": 0.62,
+      "H": 0.27,
+      "_legenda": "Privilegi richiesti: N nessuno, L bassi, H alti"
+    },
+    "U": {
+      "N": 0.85,
+      "R": 0.62,
+      "_legenda": "Interazione dell'utente: N nessuna, R richiesta"
+    }
+  },
+  "scale": {
+    "gravita": {
+      "1": "Trascurabile",
+      "2": "Limitata",
+      "3": "Significativa",
+      "4": "Massima (anche per la biosicurezza)"
+    },
+    "controllabilita": {
+      "1": "Facilmente controllabile (rilevata e contenuta subito)",
+      "2": "Controllabile",
+      "3": "Difficilmente controllabile",
+      "4": "Non controllabile"
+    }
+  },
+  "minacce": [
+    {
+      "id": "M-01",
+      "nome": "Clonazione del badge MIFARE Classic",
+      "V": "P",
+      "C": "L",
+      "P": "N",
+      "U": "N",
+      "gravita": 2,
+      "controllabilita": 2,
+      "fattibilita_perche": "Clonare il badge è facile con un lettore economico, ma il badge da solo non apre: serve il PIN.",
+      "impatto_perche": "Gravità limitata dal secondo fattore; controllabile con revoca del badge."
+    },
+    {
+      "id": "M-02",
+      "nome": "Osservazione del PIN unita alla clonazione del badge",
+      "V": "P",
+      "C": "H",
+      "P": "N",
+      "U": "N",
+      "gravita": 4,
+      "controllabilita": 3,
+      "fattibilita_perche": "Servono due azioni riuscite: vedere il PIN e clonare il badge della stessa persona.",
+      "impatto_perche": "Ingresso con identità di un addetto: gravità massima per la biosicurezza; poco controllabile, il sistema lo vede come un accesso legittimo."
+    },
+    {
+      "id": "M-03",
+      "nome": "Tentativi a tappeto del PIN",
+      "V": "P",
+      "C": "H",
+      "P": "N",
+      "U": "N",
+      "gravita": 4,
+      "controllabilita": 1,
+      "fattibilita_perche": "Con il blocco definitivo al 10° errore, 10 tentativi su un milione di combinazioni.",
+      "impatto_perche": "Se riuscisse sarebbe un ingresso illecito; molto controllabile grazie ad allarme e blocco."
+    },
+    {
+      "id": "M-04",
+      "nome": "Furto o copia della microSD del gateway",
+      "V": "P",
+      "C": "H",
+      "P": "L",
+      "U": "N",
+      "gravita": 4,
+      "controllabilita": 3,
+      "fattibilita_perche": "Serve accedere fisicamente al gateway dentro il perimetro e smontarlo.",
+      "impatto_perche": "Chiavi di firma, K_pseud e hash dei PIN esposti; difficile limitare il danno senza rigenerare tutte le chiavi."
+    },
+    {
+      "id": "M-05",
+      "nome": "Manomissione del collegamento seriale Arduino-Pi",
+      "V": "P",
+      "C": "H",
+      "P": "L",
+      "U": "N",
+      "gravita": 3,
+      "controllabilita": 2,
+      "fattibilita_perche": "Serve aprire il varco e inserirsi sul cavo USB interno.",
+      "impatto_perche": "Lettura del PIN o invio di dati arbitrari al gateway; rilevabile con un'ispezione fisica."
+    },
+    {
+      "id": "M-06",
+      "nome": "Gateway falso collegato al broker",
+      "V": "A",
+      "C": "H",
+      "P": "N",
+      "U": "N",
+      "gravita": 2,
+      "controllabilita": 1,
+      "fattibilita_perche": "Servono il certificato mTLS e la chiave di firma di un gateway registrato.",
+      "impatto_perche": "Gli eventi senza firma valida vengono rifiutati: impatto ridotto e molto controllabile."
+    },
+    {
+      "id": "M-07",
+      "nome": "Alterazione o cancellazione di eventi nel database",
+      "V": "L",
+      "C": "L",
+      "P": "H",
+      "U": "N",
+      "gravita": 3,
+      "controllabilita": 1,
+      "fattibilita_perche": "Serve un accesso amministrativo al server.",
+      "impatto_perche": "Registro falsato; rilevabile con le prove di inclusione sui lotti ancorati."
+    },
+    {
+      "id": "M-08",
+      "nome": "Ripetizione di eventi già inviati",
+      "V": "A",
+      "C": "H",
+      "P": "L",
+      "U": "N",
+      "gravita": 1,
+      "controllabilita": 1,
+      "fattibilita_perche": "Servono accesso alla rete e credenziali MQTT valide.",
+      "impatto_perche": "Gli eventi ripetuti vengono rifiutati: impatto trascurabile."
+    },
+    {
+      "id": "M-09",
+      "nome": "Ripudio o condivisione di badge e PIN fra colleghi",
+      "V": "P",
+      "C": "L",
+      "P": "L",
+      "U": "R",
+      "gravita": 3,
+      "controllabilita": 3,
+      "fattibilita_perche": "Basta che un addetto presti badge e PIN a un collega consenziente.",
+      "impatto_perche": "Il registro attribuisce l'ingresso alla persona sbagliata; difficile da scoprire."
+    },
+    {
+      "id": "M-10",
+      "nome": "Consultazione impropria del registro dalla dashboard",
+      "V": "L",
+      "C": "L",
+      "P": "H",
+      "U": "N",
+      "gravita": 2,
+      "controllabilita": 2,
+      "fattibilita_perche": "Serve il token della dashboard.",
+      "impatto_perche": "Lesione della riservatezza di un collega; le indagini sono tracciate, gli elenchi solo abbreviati."
+    },
+    {
+      "id": "M-11",
+      "nome": "Re-identificazione dai dati sulla blockchain",
+      "V": "A",
+      "C": "H",
+      "P": "L",
+      "U": "N",
+      "gravita": 2,
+      "controllabilita": 1,
+      "fattibilita_perche": "Rete permissioned e commitment con nonce segreto.",
+      "impatto_perche": "Sulla catena non ci sono dati personali; dopo la cancellazione del nonce nulla è ricollegabile."
+    },
+    {
+      "id": "M-12",
+      "nome": "Amministratore infedele",
+      "V": "L",
+      "C": "L",
+      "P": "H",
+      "U": "N",
+      "gravita": 3,
+      "controllabilita": 2,
+      "fattibilita_perche": "Basta l'account amministrativo condiviso.",
+      "impatto_perche": "Lettura dei dati e cancellazione delle tracce; registro degli amministratori con catena di hash."
+    },
+    {
+      "id": "M-13",
+      "nome": "Blocco intenzionale del badge di un collega",
+      "V": "P",
+      "C": "L",
+      "P": "N",
+      "U": "N",
+      "gravita": 2,
+      "controllabilita": 2,
+      "fattibilita_perche": "Basta un badge clonato e 10 PIN sbagliati.",
+      "impatto_perche": "L'addetto non può entrare finché non viene sbloccato; l'allarme scatta già al 3° errore."
+    },
+    {
+      "id": "M-14",
+      "nome": "Rientro dopo la revoca con gateway offline",
+      "V": "P",
+      "C": "H",
+      "P": "L",
+      "U": "N",
+      "gravita": 4,
+      "controllabilita": 2,
+      "fattibilita_perche": "Il gateway deve essere offline e la policy ancora valida (24 ore).",
+      "impatto_perche": "Ingresso di una persona non più autorizzata; finestra limitata dalla scadenza della policy."
+    },
+    {
+      "id": "M-15",
+      "nome": "Ingresso al seguito di un addetto autorizzato",
+      "V": "P",
+      "C": "L",
+      "P": "N",
+      "U": "R",
+      "gravita": 4,
+      "controllabilita": 3,
+      "fattibilita_perche": "Basta seguire un addetto che apre la porta.",
+      "impatto_perche": "Persona non autorizzata nel laboratorio, senza traccia nel registro."
+    },
+    {
+      "id": "M-16",
+      "nome": "Indisponibilità di rete, broker, backend o Besu",
+      "V": "A",
+      "C": "L",
+      "P": "N",
+      "U": "N",
+      "gravita": 2,
+      "controllabilita": 1,
+      "fattibilita_perche": "Un guasto o un blocco della rete locale.",
+      "impatto_perche": "Il varco funziona offline; l'ancoraggio riprende al ritorno del servizio."
+    },
+    {
+      "id": "M-17",
+      "nome": "Perdita del database",
+      "V": "L",
+      "C": "L",
+      "P": "H",
+      "U": "N",
+      "gravita": 3,
+      "controllabilita": 3,
+      "fattibilita_perche": "Un guasto del disco o un errore di un amministratore.",
+      "impatto_perche": "Senza backup il registro perso non si recupera."
+    },
+    {
+      "id": "M-18",
+      "nome": "Compromissione della chiave publisher di Besu",
+      "V": "L",
+      "C": "H",
+      "P": "H",
+      "U": "N",
+      "gravita": 3,
+      "controllabilita": 2,
+      "fattibilita_perche": "Serve leggere il .env del server.",
+      "impatto_perche": "Lotti falsi o cancellati in anticipo; la numerazione consecutiva limita gli abusi."
+    }
+  ]
+}

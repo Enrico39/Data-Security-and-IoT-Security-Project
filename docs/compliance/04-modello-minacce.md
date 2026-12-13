@@ -62,12 +62,9 @@ La tabella "Modello di Minaccia, Limiti Dichiarati e Mitigazioni" della presenta
 
 ## 5. Uso nell'analisi del rischio
 
-Ogni minaccia di questo elenco diventa una riga dei file di ingresso dell'analisi del rischio, con:
+L'[analisi del rischio](rischio/README.md) usa questo elenco nel **metodo fuzzy**: ogni minaccia diventa una riga di `rischio/fuzzy-input.json`, con le metriche di sfruttabilità di CVSS v3.1 per la fattibilità e con gravità e controllabilità per l'impatto. Il **metodo classico** invece, come nella Lezione 10, valuta i trattamenti T1, T2 e T3 del registro.
 
-- impatto e probabilità sulle scale a quattro livelli della Lezione 10;
-- per l'analisi fuzzy, i parametri di fattibilità (vettore, complessità, privilegi richiesti, interazione dell'utente) e d'impatto (controllabilità, gravità).
-
-I valori saranno scelti e motivati nei file di ingresso, e il calcolo sarà fatto dagli script, non a mano.
+I valori sono scelti e motivati nei file di ingresso, e il calcolo è fatto dagli script, non a mano.
 
 ---
 
