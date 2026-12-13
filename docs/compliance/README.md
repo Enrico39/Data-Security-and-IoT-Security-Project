@@ -23,7 +23,7 @@ Nomi, procedure e figure organizzative sono inventati. Le scelte tecniche descri
 |---|---|---|---|
 | 1 | [Registro delle attività di trattamento](01-registro-trattamenti.md) | I trattamenti del varco secondo l'art. 30 GDPR: finalità, dati, destinatari, conservazione, misure. | Bozza |
 | 2 | [Basi giuridiche e valutazione del legittimo interesse](02-basi-giuridiche.md) | Base giuridica di ogni trattamento, obblighi del D.Lgs. 81/2008, condizioni dello Statuto dei lavoratori, test in tre fasi (LIA). | Bozza |
-| 3 | Misure tecniche e organizzative (art. 32) | — | Da redigere |
+| 3 | [Misure tecniche e organizzative (art. 32)](03-misure-art32.md) | Misure per pseudonimizzazione e cifratura, riservatezza, integrità, disponibilità, ripristino e verifica, con lo stato di attuazione e il riepilogo per dominio ISO/IEC 27001. | Bozza |
 | 4 | Modello delle minacce | — | Da redigere |
 | 5 | Analisi del rischio classica e fuzzy | — | Da redigere |
 | 6 | Valutazione d'impatto (DPIA) | — | Da redigere |
