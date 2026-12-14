@@ -75,8 +75,10 @@ L'ultima sezione riassume le misure per dominio di controllo ISO/IEC 27001, come
 
 | Misura | Dove | Stato |
 |---|---|---|
-| **Backup cifrati** di MongoDB, della chiave `K_pseud`, delle chiavi di firma dei gateway e della chiave della CA, conservati separatamente, con prova periodica di ripristino. | — | Da attuare |
-| **Verifica dell'integrità dopo un ripristino.** I commitment sulla catena permettono di controllare che i lotti ripristinati siano quelli originali (`npm run prove`). | `backend/scripts/prove-event.js` | Attuata |
+| **Backup cifrati del backend.** Database e segreti del backend in un file cifrato per una chiave pubblica (ECDH P-256, HKDF-SHA256, AES-256-GCM): il server crea i backup ma non può leggerli; la chiave privata è custodita fuori dal server. I backup si cancellano dopo 30 giorni, così non prolungano la conservazione dei dati oltre i 12 mesi. | `backend/scripts/backup.js`, `backend/src/backup.js` | Attuata |
+| **Prova periodica di ripristino.** Il backup si ripristina in un database temporaneo e ogni lotto viene confrontato con il commitment registrato su Besu; il ripristino reale avviene solo in un database vuoto. | `npm run backup -- --test-restore` | Attuata |
+| **Backup delle chiavi del gateway** (`K_pseud` e chiave di firma, sul Raspberry Pi). | — | Da attuare |
+| **Verifica dell'integrità di un singolo evento.** I commitment sulla catena permettono di provare che un evento ripristinato è quello originale (`npm run prove`). | `backend/scripts/prove-event.js` | Attuata |
 | **Riproducibilità dell'installazione.** Guide e script ricostruiscono l'intero sistema su una macchina nuova. | `docs/guida-setup-windows.md`, `backend/README.md` | Attuata |
 
 ## 4. Test e verifica periodica dell'efficacia (lett. d)
@@ -114,7 +116,7 @@ L'analisi del rischio della Lezione 10 valuta l'efficacia dei controlli sui 14 d
 | A.9 Controllo degli accessi | 2FA, blocchi, ACL, minimo privilegio, token della dashboard | Attuata, con token non nominativo |
 | A.10 Crittografia | ECDSA P-256, RFC 6979, Argon2id, HMAC, TLS 1.3, commitment | Attuata; manca la cifratura a riposo |
 | A.11 Sicurezza fisica e ambientale | terminale e gateway nel perimetro del laboratorio | Organizzativa |
-| A.12 Sicurezza delle attività operative | registro degli amministratori, allarmi, controllo delle dipendenze | Parziale: mancano i backup |
+| A.12 Sicurezza delle attività operative | registro degli amministratori, allarmi, controllo delle dipendenze, backup cifrati del backend | Parziale: manca il backup delle chiavi del gateway |
 | A.13 Sicurezza delle comunicazioni | mTLS, servizi solo in locale, Besu permissioned | Attuata |
 | A.14 Acquisizione, sviluppo e manutenzione | test automatici, vettori di interoperabilità, revisione del codice | Attuata |
 | A.15 Relazioni con i fornitori | nessun responsabile esterno: tutto gestito dal titolare | Non applicabile |

@@ -16,6 +16,7 @@ backend/
 │   ├── index.js              collegamento a MQTT, MongoDB e Besu, conferme (§5.1), ancoraggio periodico
 │   ├── alerts.js             allarme per PIN errati ripetuti sullo stesso badge
 │   ├── api.js                API HTTP della dashboard dell'auditor (solo 127.0.0.1)
+│   ├── backup.js             cifratura dei backup e verifica dei lotti ripristinati contro Besu
 │   ├── anchor/
 │   │   ├── merkle.js         albero di Merkle RFC 6962, prove di inclusione e commitment (§8.2)
 │   │   ├── anchorer.js       lotti per finestre temporali e ancoraggio con ripresa dopo interruzioni (§8.1)
@@ -31,6 +32,7 @@ backend/
 │   ├── replay-vectors.js     gateway simulato: pubblica docs/test-vectors sul broker
 │   ├── check-db.sh           controllo del database con l'utente applicativo
 │   ├── admin-access-log.js   registro degli accessi degli amministratori di sistema
+│   ├── backup.js             backup cifrati, prova di ripristino e ripristino
 │   ├── prove-event.js        prova di inclusione di un evento, verificata contro Besu
 │   └── setup-besu.sh         generazione di chiavi, genesis e permessi della rete Besu
 ├── docker-compose.yml        Mosquitto, MongoDB e Besu
@@ -100,6 +102,27 @@ Limiti, da tenere presenti:
 - **Fine della catena.** La catena rileva modifiche all'interno, ma non la cancellazione delle ultime voci. Per questo l'ultimo hash stampato va annotato periodicamente fuori dal PC, per esempio dal DPO.
 - **Account, non persona.** Il registro riporta l'account usato (`root`), non chi lo ha usato: in un sistema reale ogni amministratore avrebbe un account proprio, come chiede il provvedimento.
 - **Conservazione.** Almeno sei mesi, come da provvedimento; la cancellazione delle voci più vecchie non è automatica.
+
+## Backup cifrati e ripristino
+
+L'art. 32, lett. c, del GDPR chiede di poter ripristinare tempestivamente i dati dopo un incidente. `scripts/backup.js` salva in un unico file cifrato tutte le collezioni del database dell'applicazione e i segreti del backend (`.env`, chiave della CA, policy, chiave e configurazione del nodo Besu). Gli hash delle password del broker (`infra/mosquitto/passwd`) non sono inclusi: appartengono all'utente del container e si rigenerano dalle password del `.env` con il comando di [Prima configurazione](#prima-configurazione). Un file segreto non leggibile viene escluso con un avviso, senza bloccare il backup.
+
+**Cifratura.** Ogni backup è cifrato per una chiave pubblica di backup, con soli algoritmi approvati dal NIST: ECDH su P-256 con una chiave effimera nuova per ogni backup (SP 800-56A), derivazione con HKDF-SHA256 (SP 800-56C) e AES-256-GCM (SP 800-38D), che cifra e autentica. Il server conserva solo la chiave pubblica: può creare backup ma non leggerli. La chiave privata serve solo per ripristinare e va custodita fuori dal server, per esempio dal DPO su un supporto rimovibile. Chi ruba un backup, o il server, non ottiene né i dati né i segreti.
+
+```bash
+mkdir -p ~/chiavi-backup
+npm run backup -- --keygen --private-out ~/chiavi-backup/backup-private.pem   # una volta sola
+npm run backup                                                                # crea un backup in backups/
+npm run backup -- --test-restore backups/<file>.acbk --key ~/chiavi-backup/backup-private.pem
+```
+
+- **Backup.** Il database si legge con l'utente applicativo (minimo privilegio). Il file va in `backups/` con permessi `0600`; `backups/` e `infra/backup/` sono esclusi da Git.
+- **Conservazione dei backup.** Ogni esecuzione cancella i backup più vecchi di `BACKUP_RETENTION_DAYS` giorni (predefinito 30). Un backup contiene eventi e nonce che nel database vengono cancellati alla scadenza dei 12 mesi: conservarlo a lungo renderebbe inutile la cancellazione.
+- **Prova di ripristino.** `--test-restore` decifra il backup (un file alterato o una chiave sbagliata vengono rifiutati), lo ripristina in un database temporaneo, ricalcola radice di Merkle e commitment di ogni lotto ancorato e li confronta con quelli registrati su Besu; poi elimina il database temporaneo. I dati veri non vengono toccati. Va lanciata periodicamente, per esempio una volta al mese.
+- **Ripristino reale.** `--restore` fa lo stesso nel database dell'applicazione, ma solo se è vuoto, per esempio dopo aver ricreato il volume di MongoDB: non sovrascrive mai dati esistenti. Con `--secrets-out <cartella nuova>` estrae anche i segreti, fuori dal repository, da ricopiare a mano dove servono.
+- **Lotti scaduti dopo il backup.** Se un lotto contenuto nel backup è stato poi cancellato su Besu, il ripristino lo segnala e il backend ne ricancella i dati al primo giro della conservazione.
+
+Limiti: i dati della catena Besu (`infra/besu/work/`) non sono nel backup, perché con un solo nodo vanno copiati a nodo fermo; con più validatori la catena si recupera dagli altri nodi. Le chiavi del gateway (`K_pseud` e chiave di firma) stanno sul Raspberry Pi e non sono coperte da questo script. Su un server il backup andrebbe pianificato con cron e copiato anche su un supporto separato.
 
 ## API della dashboard dell'auditor
 

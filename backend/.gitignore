@@ -9,3 +9,7 @@ infra/besu/genesis.json
 infra/besu/node.key
 infra/besu/permissions_config.toml
 infra/besu/work/
+
+# Backup cifrati e chiave pubblica di backup (specifica di ogni installazione).
+backups/
+infra/backup/
