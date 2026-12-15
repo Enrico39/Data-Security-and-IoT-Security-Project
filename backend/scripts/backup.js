@@ -58,6 +58,9 @@ const SECRET_PATHS = [
   'infra/policy',
   // Impronte dei token personali della dashboard (mai i token).
   'infra/api-users.json',
+  // Registro degli accessi degli amministratori, con il suo stato e i nonce
+  // delle teste ancorate su Besu: va conservato almeno sei mesi.
+  'infra/admin-log',
   // Configurazione del nodo Besu, per ricostruirlo con la stessa identità.
   // I dati della catena (infra/besu/work/) non sono inclusi.
   'infra/besu/node.key',

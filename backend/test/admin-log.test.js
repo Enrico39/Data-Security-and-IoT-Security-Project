@@ -10,7 +10,8 @@ import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 
 import {
-  GENESIS, GENESIS_CHECKPOINT, chainEntries, healthcheckCommand, parseDockerEvent, parseMongoLine, pruneBefore, verifyChain,
+  GENESIS, GENESIS_CHECKPOINT, chainEntries, healthcheckCommand, parseDockerEvent, parseMongoLine, parsePendingLine,
+  pruneBefore, userChangeEntry, verifyChain,
 } from '../src/admin-log.js';
 
 const hashRaw = (s) => createHash('sha256').update(s).digest('hex');
@@ -144,5 +145,25 @@ describe('registro degli accessi degli amministratori', () => {
     const next = chainEntries([parseMongoLine(mongoAuth(5286306, 'root', '2027-01-02T10:00:00.000+00:00'), 'app_user', hashRaw)], pruned.checkpoint);
     assert.equal(next[0].seq, 6);
     assert.equal(verifyChain(next, pruned.checkpoint).ok, true);
+  });
+
+  it('registra creazioni e revoche degli utenti della dashboard', () => {
+    const at = new Date('2026-12-15T14:00:00.000Z');
+    const a = userChangeEntry({ action: 'user_add', userId: 'l.bianchi', role: 'DPO', account: 'raffcrak', at, salt: 's1' });
+    const b = userChangeEntry({ action: 'user_add', userId: 'l.bianchi', role: 'DPO', account: 'raffcrak', at, salt: 's2' });
+    assert.equal(a.source, 'api-user');
+    assert.equal(a.command, 'l.bianchi (DPO)');
+    assert.notEqual(a.raw, b.raw, 'due modifiche identiche restano distinte');
+    assert.deepEqual(parsePendingLine(JSON.stringify(a)), a);
+    const chain = chainEntries([parsePendingLine(JSON.stringify(a))], null);
+    assert.equal(verifyChain(chain).ok, true);
+  });
+
+  it('scarta le righe d\'attesa non valide', () => {
+    assert.equal(parsePendingLine('non json'), null);
+    assert.equal(parsePendingLine(JSON.stringify({ source: 'mongodb', action: 'login_ok' })), null);
+    const ok = userChangeEntry({ action: 'user_revoke', userId: 'm.rossi', role: 'AUDITOR', account: 'x', salt: 's' });
+    assert.equal(parsePendingLine(JSON.stringify({ ...ok, action: 'drop_database' })), null);
+    assert.equal(parsePendingLine(JSON.stringify({ ...ok, raw: 'xyz' })), null);
   });
 });

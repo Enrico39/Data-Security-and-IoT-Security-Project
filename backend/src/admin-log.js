@@ -19,6 +19,12 @@
  *   `exec` identici al controllo di salute configurato non sono accessi e
  *   vengono scartati.
  *
+ * Una terza fonte sono le modifiche agli utenti della dashboard
+ * (scripts/api-user.js): ogni creazione e revoca di un utente è un atto
+ * dell'amministratore e finisce nel registro, con l'account di sistema che
+ * l'ha eseguita. Lo script le deposita in un file d'attesa e la raccolta le
+ * collega alla catena.
+ *
  * Ogni voce contiene l'hash della precedente (`prev`) e il proprio (`hash`),
  * calcolato sulla forma canonica RFC 8785 della voce senza `hash`: modificare,
  * togliere o riordinare una voce spezza la catena, e `verifyChain` lo rileva.
@@ -40,8 +46,8 @@ const MONGO_AUTH_FAILED = 5286307;
  * Voce del registro, prima del collegamento alla catena.
  * @typedef {object} AdminAccess
  * @property {string} at - Istante dell'accesso (ISO 8601, UTC).
- * @property {'mongodb'|'docker'} source - Fonte da cui è stato ricavato.
- * @property {'login_ok'|'login_failed'|'exec'} action - Tipo di accesso.
+ * @property {'mongodb'|'docker'|'api-user'} source - Fonte da cui è stato ricavato.
+ * @property {'login_ok'|'login_failed'|'exec'|'user_add'|'user_revoke'} action - Tipo di accesso.
  * @property {string|null} account - Utente MongoDB, se noto.
  * @property {string|null} db - Database di autenticazione, se noto.
  * @property {string|null} client - Indirizzo di provenienza, se noto.
@@ -159,6 +165,52 @@ export function chainEntries(entries, last) {
     prev = linked.hash;
     return linked;
   });
+}
+
+/**
+ * Voce per una modifica agli utenti della dashboard.
+ * @param {{ action: 'user_add'|'user_revoke', userId: string, role: string,
+ *   account: string, at?: Date, salt?: string }} opts
+ * @returns {AdminAccess}
+ */
+export function userChangeEntry({ action, userId, role, account, at = new Date(), salt }) {
+  const entry = {
+    at: at.toISOString(),
+    source: 'api-user',
+    action,
+    account,
+    db: null,
+    client: null,
+    container: null,
+    command: `${userId} (${role})`,
+  };
+  // L'impronta distingue due modifiche identiche nello stesso millisecondo.
+  entry.raw = canonicalSha256({ ...entry, salt });
+  return entry;
+}
+
+/**
+ * Legge una voce dal file d'attesa delle modifiche agli utenti. Le righe
+ * non valide vengono scartate.
+ * @param {string} line
+ * @returns {AdminAccess|null}
+ */
+export function parsePendingLine(line) {
+  let e;
+  try {
+    e = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  const ok = e && e.source === 'api-user' && ['user_add', 'user_revoke'].includes(e.action)
+    && typeof e.at === 'string' && !Number.isNaN(Date.parse(e.at))
+    && typeof e.account === 'string' && typeof e.command === 'string'
+    && typeof e.raw === 'string' && /^[0-9a-f]{64}$/.test(e.raw);
+  if (!ok) return null;
+  return {
+    at: e.at, source: e.source, action: e.action, account: e.account,
+    db: null, client: null, container: null, command: e.command, raw: e.raw,
+  };
 }
 
 /**

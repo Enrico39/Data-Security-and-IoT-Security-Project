@@ -18,6 +18,14 @@
  * ed eventi richiede l'accesso a Docker, che equivale a pieni poteri sulla
  * macchina. Il backend, esposto alla rete, non deve averlo.
  *
+ * Modifiche agli utenti della dashboard: scripts/api-user.js le deposita in
+ * infra/admin-log/pending.jsonl e la raccolta le collega alla catena.
+ *
+ * Ancoraggio su Besu (facoltativo, se in .env c'è ADMIN_LOG_ANCHOR_ADDRESS):
+ * dopo ogni raccolta la testa del registro viene registrata sul contratto
+ * AdminLogAnchor (src/admin-log-anchor.js), così anche la cancellazione delle
+ * ultime voci diventa rilevabile. --verify confronta il registro con Besu.
+ *
  * Conservazione: le voci più vecchie di ADMIN_LOG_RETENTION_DAYS (predefinito
  * 365, minimo 183 come chiede il provvedimento del Garante) vengono
  * cancellate. Del tratto cancellato si conservano numero e hash dell'ultima
@@ -35,7 +43,11 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import {
-  GENESIS_CHECKPOINT, chainEntries, healthcheckCommand, parseDockerEvent, parseMongoLine, pruneBefore, verifyChain,
+  BesuAdminLogAnchor, anchorHeadOfLog, shredPrunedAnchors, verifyAgainstChain,
+} from '../src/admin-log-anchor.js';
+import {
+  GENESIS_CHECKPOINT, chainEntries, healthcheckCommand, parseDockerEvent, parseMongoLine, parsePendingLine,
+  pruneBefore, verifyChain,
 } from '../src/admin-log.js';
 
 const run = promisify(execFile);
@@ -44,6 +56,9 @@ const LOG_DIR = join(BACKEND_DIR, 'infra', 'admin-log');
 const LOG_FILE = join(LOG_DIR, 'access.jsonl');
 const STATE_FILE = join(LOG_DIR, 'state.json');
 const LOCK_FILE = join(LOG_DIR, 'collect.lock');
+/** Modifiche agli utenti della dashboard in attesa di entrare nella catena. */
+const PENDING_FILE = join(LOG_DIR, 'pending.jsonl');
+const PROCESSING_FILE = join(LOG_DIR, 'pending.processing');
 /** Il provvedimento del Garante chiede almeno sei mesi di conservazione. */
 const MIN_RETENTION_DAYS = 183;
 const MONGO_CONTAINER = 'ac-mongo';
@@ -53,10 +68,54 @@ const OVERLAP_MS = 60_000;
 /** Impronta di una riga d'origine. */
 const hashRaw = (s) => createHash('sha256').update(s).digest('hex');
 
-/** Stato della raccolta: ultimo istante letto e punto di partenza della catena. */
+/**
+ * Stato della raccolta: ultimo istante letto, punto di partenza della catena
+ * e teste ancorate su Besu (con i loro nonce, che restano solo qui).
+ */
 function readState() {
   const state = existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, 'utf8')) : {};
-  return { since: state.since ?? null, checkpoint: state.checkpoint ?? GENESIS_CHECKPOINT };
+  return {
+    since: state.since ?? null,
+    checkpoint: state.checkpoint ?? GENESIS_CHECKPOINT,
+    anchors: state.anchors ?? [],
+  };
+}
+
+/** Scrive lo stato della raccolta. */
+function writeState(state) {
+  writeAtomic(STATE_FILE, JSON.stringify(state));
+}
+
+/**
+ * Contratto AdminLogAnchor, se configurato in .env; altrimenti null.
+ * @returns {BesuAdminLogAnchor|null}
+ */
+function anchorRegistry() {
+  const address = process.env.ADMIN_LOG_ANCHOR_ADDRESS;
+  if (!address) return null;
+  const missing = ['BESU_RPC_URL', 'BESU_PUBLISHER_PRIVATE_KEY'].filter((k) => !process.env[k]);
+  if (missing.length > 0) throw new Error(`ADMIN_LOG_ANCHOR_ADDRESS presente ma mancano nel file .env: ${missing.join(', ')}`);
+  return new BesuAdminLogAnchor({
+    rpcUrl: process.env.BESU_RPC_URL,
+    publisherKey: process.env.BESU_PUBLISHER_PRIVATE_KEY,
+    address,
+  });
+}
+
+/**
+ * Prende le modifiche agli utenti in attesa. Il file viene prima rinominato,
+ * così api-user può continuare a scrivere in un file nuovo; se una raccolta
+ * precedente si era interrotta, il file rinominato è ancora lì e si riprende.
+ * @returns {object[]}
+ */
+function takePending() {
+  if (!existsSync(PROCESSING_FILE) && existsSync(PENDING_FILE)) renameSync(PENDING_FILE, PROCESSING_FILE);
+  if (!existsSync(PROCESSING_FILE)) return [];
+  const lines = readFileSync(PROCESSING_FILE, 'utf8').split('\n').filter((l) => l.trim() !== '');
+  const entries = lines.map(parsePendingLine);
+  const bad = entries.filter((e) => e === null).length;
+  if (bad > 0) console.error(`${new Date().toISOString()} attenzione: ${bad} righe non valide in pending.processing, scartate`);
+  return entries.filter(Boolean);
 }
 
 /** Scrive un file sostituendolo in un colpo solo (file temporaneo e rename). */
@@ -177,6 +236,7 @@ async function collectLocked(appUser, days) {
   const candidates = [
     ...mongoLines.map((l) => parseMongoLine(l, appUser, hashRaw)),
     ...dockerLines.map((l) => parseDockerEvent(l, hashRaw, healthchecks)),
+    ...takePending(),
   ].filter((e) => e && !seen.has(e.raw) && (seen.add(e.raw), true));
   // Gli accessi già oltre la conservazione non si aggiungono: altrimenti
   // voci appena cancellate rientrerebbero dai log ancora presenti in Docker.
@@ -190,6 +250,8 @@ async function collectLocked(appUser, days) {
   if (linked.length > 0) {
     appendFileSync(LOG_FILE, `${linked.map((e) => JSON.stringify(e)).join('\n')}\n`, { mode: 0o600 });
   }
+  // Le modifiche agli utenti ora sono nella catena (o già c'erano).
+  if (existsSync(PROCESSING_FILE)) unlinkSync(PROCESSING_FILE);
 
   // Cancellazione a scadenza. Prima si scrive il nuovo punto di partenza,
   // poi il registro accorciato: se il processo si interrompe in mezzo, la
@@ -197,7 +259,9 @@ async function collectLocked(appUser, days) {
   const all = [...existing, ...linked];
   const pruned = pruneBefore(all, cutoff, state.checkpoint);
   const since = new Date(startedAt.getTime() - OVERLAP_MS).toISOString();
-  writeAtomic(STATE_FILE, JSON.stringify({ since, checkpoint: pruned.checkpoint }));
+  // Con le voci scadute se ne vanno anche i nonce delle loro teste.
+  const anchors = shredPrunedAnchors(state.anchors, pruned.checkpoint);
+  writeState({ since, checkpoint: pruned.checkpoint, anchors });
   if (pruned.removed > 0) {
     writeAtomic(LOG_FILE, pruned.kept.map((e) => `${JSON.stringify(e)}\n`).join(''));
   }
@@ -206,6 +270,28 @@ async function collectLocked(appUser, days) {
   const lastHash = all.length > 0 ? all[all.length - 1].hash : state.checkpoint.hash;
   console.log(`${new Date().toISOString()} voci aggiunte: ${linked.length}, cancellate perché scadute: ${pruned.removed}, totale: ${pruned.kept.length}`);
   console.log(`ultimo hash: ${lastHash}`);
+
+  // Ancoraggio della testa su Besu. Un errore non annulla la raccolta, già
+  // salvata: la testa si ancora al giro successivo.
+  const registry = anchorRegistry();
+  if (registry) {
+    try {
+      const result = await anchorHeadOfLog({
+        records: pruned.kept,
+        anchors,
+        registry,
+        save: (a) => writeState({ since, checkpoint: pruned.checkpoint, anchors: a }),
+      });
+      if (result.anchored) {
+        console.log(`testa ancorata su Besu: voce ${result.anchored.seq}, testa ${result.anchored.index}`);
+      }
+    } catch (err) {
+      console.error(`${new Date().toISOString()} ancoraggio su Besu rimandato: ${err.message}`);
+      process.exitCode = 1;
+    } finally {
+      registry.close();
+    }
+  }
 }
 
 /** Ripete la raccolta a intervalli, finché il processo non viene fermato. */
@@ -224,10 +310,11 @@ async function watch(minutes) {
   }
 }
 
-/** Verifica la catena del registro. */
-function verify() {
-  const { checkpoint } = readState();
-  const result = verifyChain(readLog(), checkpoint);
+/** Verifica la catena del registro e, se configurato, il confronto con Besu. */
+async function verify() {
+  const { checkpoint, anchors } = readState();
+  const records = readLog();
+  const result = verifyChain(records, checkpoint);
   if (!result.ok) {
     console.log(`CATENA NON VALIDA alla voce ${result.at}: ${result.reason}`);
     process.exitCode = 1;
@@ -236,19 +323,44 @@ function verify() {
   if (checkpoint.seq > 0) console.log(`voci 1-${checkpoint.seq} cancellate perché scadute; si riparte dall'hash ${checkpoint.hash}`);
   console.log(`catena valida: ${result.count} voci (fino alla numero ${result.lastSeq})`);
   console.log(`ultimo hash: ${result.lastHash}`);
+
+  const registry = anchorRegistry();
+  if (!registry) {
+    console.log('ancoraggio su Besu non configurato: la cancellazione delle ultime voci si rileva solo annotando l\'ultimo hash');
+    return;
+  }
+  let chain;
+  try {
+    chain = await verifyAgainstChain({ records, checkpoint, anchors, registry, retentionDays: retentionDays() });
+  } finally {
+    registry.close();
+  }
+  if (chain.problems.length > 0) {
+    for (const p of chain.problems) console.log(`PROBLEMA: ${p}`);
+    process.exitCode = 1;
+    return;
+  }
+  const lastAnchored = anchors.filter((a) => a.status === 'confirmed').reduce((m, a) => Math.max(m, a.seq), 0);
+  console.log(`confronto con Besu riuscito: ${chain.chainHeads} teste registrate, ${chain.checked} ricalcolate dal registro`);
+  if (lastAnchored < result.lastSeq) {
+    console.log(`voci ${lastAnchored + 1}-${result.lastSeq} non ancora ancorate: lo saranno alla prossima raccolta`);
+  }
 }
 
 /** Mostra le ultime voci in forma leggibile. */
 function show(n) {
   for (const r of readLog().slice(-n)) {
-    const who = r.source === 'mongodb' ? `${r.account}@${r.db} da ${r.client}` : `${r.command} in ${r.container}`;
+    let who;
+    if (r.source === 'mongodb') who = `${r.account}@${r.db} da ${r.client}`;
+    else if (r.source === 'api-user') who = `${r.command} da ${r.account}`;
+    else who = `${r.command} in ${r.container}`;
     console.log(`#${r.seq} ${r.at} ${r.source} ${r.action} ${who}`);
   }
 }
 
 const args = process.argv.slice(2);
 try {
-  if (args[0] === '--verify') verify();
+  if (args[0] === '--verify') await verify();
   else if (args[0] === '--watch') await watch(args[1] === undefined ? 15 : Number(args[1]));
   else if (args[0] === '--show') show(Number(args[1]) || 20);
   else await collect();

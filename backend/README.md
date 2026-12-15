@@ -91,7 +91,7 @@ Ogni voce contiene l'hash della precedente (catena di hash, calcolata sulla form
 ```bash
 npm run admin-log                 # raccoglie i nuovi accessi e cancella quelli scaduti
 npm run admin-log -- --watch      # ripete la raccolta ogni 15 minuti (--watch 5: ogni 5)
-npm run admin-log -- --verify     # verifica la catena e stampa l'ultimo hash
+npm run admin-log -- --verify     # verifica la catena (e, se configurato, il confronto con Besu)
 npm run admin-log -- --show 20    # mostra le ultime 20 voci
 ```
 
@@ -101,15 +101,18 @@ Il registro sta in `infra/admin-log/access.jsonl`, escluso da Git e con permessi
 - **Processo separato dal backend.** Leggere log ed eventi di Docker richiede l'accesso a Docker, che equivale a pieni poteri sulla macchina. Il backend, che riceve dati dalla rete, non lo ha: la raccolta è un processo a parte, avviato dall'amministratore.
 - **Conservazione.** Ogni raccolta cancella le voci più vecchie di `ADMIN_LOG_RETENTION_DAYS` giorni (predefinito 365, come il resto dei dati; lo script rifiuta valori sotto i 183 giorni, i sei mesi minimi del provvedimento). Del tratto cancellato si conservano numero e hash dell'ultima voce (`state.json`): la verifica controlla che il registro riparta esattamente da lì, quindi anche la cancellazione indebita delle prime voci viene rilevata.
 - **Raccolta solo su catena integra.** Prima di aggiungere voci la raccolta verifica la catena; se è alterata si ferma, invece di allungare un registro manomesso.
+- **Modifiche agli utenti della dashboard.** Ogni creazione o revoca con `npm run api-user` è un atto dell'amministratore e finisce nel registro, con l'account di sistema che l'ha eseguita (fonte `api-user`). Così un amministratore non può crearsi in silenzio un utente con un nome inventato per consultare i dati.
+- **Ancoraggio su Besu (facoltativo).** La catena da sola rileva modifiche all'interno e all'inizio, ma non la cancellazione delle ultime voci. Con `ADMIN_LOG_ANCHOR_ADDRESS` in `.env` (contratto `AdminLogAnchor`, installazione nel README di `blockchain/`), dopo ogni raccolta con voci nuove la testa del registro viene registrata su Besu come commitment `SHA-256(0x03 ‖ nonce ‖ numero ‖ hash)`. Il nonce resta in `state.json`: on-chain non va nulla di ricollegabile agli accessi, e alla cancellazione a scadenza delle voci si cancellano anche i nonce delle loro teste. `--verify` controlla che le teste su Besu e quelle annotate coincidano e che ogni testa si ricalcoli dal registro: segnala voci ancorate cancellate, uno stato della raccolta perso o sostituito e voci recenti spacciate per scadute. Se Besu non risponde, la raccolta salva comunque le voci e ancora la testa al giro successivo.
 
 Limiti, da tenere presenti:
 
-- **Fine della catena.** La catena rileva modifiche all'interno e all'inizio, ma non la cancellazione delle ultime voci. Per questo l'ultimo hash stampato va annotato periodicamente fuori dal PC, per esempio dal DPO.
+- **Ultime voci non ancora ancorate.** Le voci aggiunte dopo l'ultima testa, al massimo quelle di un intervallo di raccolta, restano protette solo dalla catena. Senza ancoraggio, l'ultimo hash stampato va annotato periodicamente fuori dal PC, per esempio dal DPO.
+- **Chiave del publisher.** La raccolta usa la stessa chiave del backend (`BESU_PUBLISHER_PRIVATE_KEY`), che nel prototipo sta in `.env` sul PC: un amministratore con quella chiave può aggiungere teste, ma non modificare né togliere quelle registrate. In produzione la chiave starebbe in un modulo hardware (HSM).
 - **Account, non persona.** Il registro riporta l'account usato (`root`), non chi lo ha usato. Nello scenario l'amministratore è designato individualmente e custodisce la password di `root`: l'attribuzione alla persona è una misura organizzativa.
 
 ## Backup cifrati e ripristino
 
-L'art. 32, lett. c, del GDPR chiede di poter ripristinare tempestivamente i dati dopo un incidente. `scripts/backup.js` salva in un unico file cifrato tutte le collezioni del database dell'applicazione e i segreti del backend (`.env`, chiave della CA, policy, utenti della dashboard, chiave e configurazione del nodo Besu). Gli hash delle password del broker (`infra/mosquitto/passwd`) non sono inclusi: appartengono all'utente del container e si rigenerano dalle password del `.env` con il comando di [Prima configurazione](#prima-configurazione). Un file segreto non leggibile viene escluso con un avviso, senza bloccare il backup.
+L'art. 32, lett. c, del GDPR chiede di poter ripristinare tempestivamente i dati dopo un incidente. `scripts/backup.js` salva in un unico file cifrato tutte le collezioni del database dell'applicazione e i segreti del backend (`.env`, chiave della CA, policy, utenti della dashboard, registro degli accessi degli amministratori, chiave e configurazione del nodo Besu). Gli hash delle password del broker (`infra/mosquitto/passwd`) non sono inclusi: appartengono all'utente del container e si rigenerano dalle password del `.env` con il comando di [Prima configurazione](#prima-configurazione). Un file segreto non leggibile viene escluso con un avviso, senza bloccare il backup.
 
 **Cifratura.** Ogni backup è cifrato per una chiave pubblica di backup, con soli algoritmi approvati dal NIST: ECDH su P-256 con una chiave effimera nuova per ogni backup (SP 800-56A), derivazione con HKDF-SHA256 (SP 800-56C) e AES-256-GCM (SP 800-38D), che cifra e autentica. Il server conserva solo la chiave pubblica: può creare backup ma non leggerli. La chiave privata serve solo per ripristinare e va custodita fuori dal server, per esempio dal DPO su un supporto rimovibile. Chi ruba un backup, o il server, non ottiene né i dati né i segreti.
 

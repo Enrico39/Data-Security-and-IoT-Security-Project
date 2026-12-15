@@ -9,8 +9,11 @@ Formazione dei lotti e calcolo del commitment sono descritti in [`docs/event-sch
 ```
 blockchain/
 ├── contracts/AuditAnchor.sol         contratto del registro
+├── contracts/AdminLogAnchor.sol      ancoraggio del registro degli amministratori (facoltativo)
 ├── test/AuditAnchor.ts               test automatici (Mocha + ethers), rete simulata
+├── test/AdminLogAnchor.ts            test automatici di AdminLogAnchor
 ├── scripts/deploy-audit-anchor.ts    installazione del contratto sulla rete Besu
+├── scripts/deploy-admin-log-anchor.ts installazione di AdminLogAnchor
 ├── scripts/check-besu.ts             collaudo del contratto e del permissioning su Besu
 ├── hardhat.config.ts                 configurazione di Hardhat e della rete Besu
 ├── package.json                      dipendenze
@@ -27,6 +30,17 @@ blockchain/
 | `setPurpose(purpose, allowed)` | `DEFAULT_ADMIN_ROLE` | Ammette o ritira una finalità di accesso |
 | `getBatch(batchId)`, `findCommitment(commitment)` | chiunque abbia accesso alla rete | Lettura del registro |
 | `grantRole` / `revokeRole` | `DEFAULT_ADMIN_ROLE` | Gestione dei ruoli, per esempio alla sostituzione della chiave del backend |
+
+### AdminLogAnchor (facoltativo)
+
+Contratto separato, che non tocca `AuditAnchor`. Ancora la testa del registro degli accessi degli amministratori di sistema (`backend/src/admin-log.js`): la catena di hash del registro rileva voci modificate, riordinate o tolte all'inizio e in mezzo, ma non la cancellazione delle ultime voci; l'ancoraggio chiude questo punto.
+
+| Funzione | Chi può chiamarla | Cosa fa |
+|---|---|---|
+| `anchorHead(index, commitment)` | `PUBLISHER_ROLE` | Registra la testa del registro con indice consecutivo ed emette `HeadAnchored` |
+| `headCount()`, `getHead(index)` | chiunque abbia accesso alla rete | Lettura |
+
+Il commitment è `SHA-256(0x03 ‖ nonce ‖ numero della voce a 64 bit ‖ hash della voce)`, con un nonce casuale che resta sul server: on-chain non va nulla di ricollegabile agli accessi. Le teste non si modificano né si cancellano, e uno stesso commitment non si registra due volte.
 
 ### Protezione dei dati
 
@@ -61,7 +75,7 @@ npm audit --omit=dev
 npx hardhat test
 ```
 
-Risultato atteso: `found 0 vulnerabilities` e `24 passing`. La prima esecuzione dei test scarica il compilatore Solidity indicato in `hardhat.config.ts`.
+Risultato atteso: `found 0 vulnerabilities` e `30 passing` (24 di `AuditAnchor`, 6 di `AdminLogAnchor`). La prima esecuzione dei test scarica il compilatore Solidity indicato in `hardhat.config.ts`.
 
 **Installazione e collaudo su Besu**, con la rete avviata (README del backend, sezione "Prima configurazione"):
 
@@ -76,6 +90,14 @@ Risultato atteso: `found 0 vulnerabilities` e `24 passing`. La prima esecuzione 
 ```
 
 Risultato atteso: quattro controlli `OK` e `Collaudo superato.` La sotto-shell fra parentesi carica URL e chiavi da `backend/.env` solo per quel comando, senza scriverle nella cronologia.
+
+**Ancoraggio del registro degli amministratori (facoltativo):**
+
+```bash
+(set -a; . ../backend/.env; set +a; npx hardhat run scripts/deploy-admin-log-anchor.ts --network besu)
+```
+
+Lo script stampa la riga `ADMIN_LOG_ANCHOR_ADDRESS=...` da aggiungere a `backend/.env`. Da quel momento `npm run admin-log` ancora la testa del registro a ogni raccolta e `npm run admin-log -- --verify` la confronta con Besu. Senza questa riga tutto funziona come prima.
 
 ## Dipendenze e vulnerabilità note
 

@@ -125,11 +125,11 @@ docker compose ps
 Attendere ~15 secondi finché `ac-besu` risulta `Up ... (healthy)`.
 
 ```bash
-# Installa dipendenze e lancia i test del backend (attesi: 100/100)
+# Installa dipendenze e lancia i test del backend (attesi: tutti passati, 0 falliti)
 npm ci --ignore-scripts
 npm test
 
-# Installa dipendenze Hardhat, lancia i 24 test e fa deploy di AuditAnchor (finestra 60 s)
+# Installa dipendenze Hardhat, lancia i test (attesi: 30 passing) e fa deploy di AuditAnchor (finestra 60 s)
 cd ~/progetto/blockchain
 npm ci
 npx hardhat test
@@ -137,6 +137,13 @@ npx hardhat test
 echo "ANCHOR_ADDRESS=$(grep -oE '0x[0-9a-fA-F]{40}' /tmp/deploy.txt | head -1)" >> ../backend/.env
 rm -f /tmp/deploy.txt
 grep ^ANCHOR_ADDRESS ../backend/.env
+```
+
+Facoltativo: ancoraggio su Besu del registro degli accessi degli amministratori (contratto `AdminLogAnchor`, separato da `AuditAnchor`). Senza questo passo il registro funziona comunque.
+```bash
+cd ~/progetto/blockchain
+(set -a; . ../backend/.env; set +a; npx hardhat run scripts/deploy-admin-log-anchor.ts --network besu) | grep '^ADMIN_LOG_ANCHOR_ADDRESS=' >> ../backend/.env
+grep ^ADMIN_LOG_ANCHOR_ADDRESS ../backend/.env
 ```
 
 *(Non eseguire `check-besu.ts` dopo aver avviato il backend; non impostare `RETENTION_SECONDS` se non si vuole che gli eventi vengano cancellati automaticamente dopo pochi minuti, a meno di voler dimostrare la cancellazione a scadenza e i blocchi di conservazione per indagini dalla dashboard.)*
