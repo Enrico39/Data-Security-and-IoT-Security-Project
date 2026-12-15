@@ -138,6 +138,14 @@ export class MemoryEventStore {
   }
 
   /** Evento archiviato, o null. */
+  /** Tutti gli eventi conservati di uno pseudonimo, in ordine di istante. */
+  async eventsBySubject(subject) {
+    return [...this.events.values()]
+      .filter((e) => e.envelope.event.subject === subject)
+      .sort((a, b) => (a.envelope.event.ts < b.envelope.event.ts ? -1 : a.envelope.event.ts > b.envelope.event.ts ? 1 : 0))
+      .map((e) => structuredClone(e));
+  }
+
   async findEvent(gatewayId, seq) {
     const e = this.events.get(`${gatewayId}:${seq}`);
     return e ? structuredClone(e) : null;

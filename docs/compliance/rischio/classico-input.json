@@ -18,7 +18,7 @@
      "dopo": 0.5, "dopo_perche": "Backup cifrati aggiunti; manca ancora la cifratura a riposo del database."},
     {"id": "A.11", "nome": "Sicurezza fisica e ambientale", "valore": 0.5, "perche": "Terminale e gateway nel perimetro del laboratorio (misura dello scenario); nessuna protezione contro l'ingresso al seguito."},
     {"id": "A.12", "nome": "Sicurezza delle attività operative", "valore": 0.5, "perche": "Registro degli amministratori, allarmi e controllo delle dipendenze attuati; mancano i backup.",
-     "dopo": 0.5, "dopo_perche": "Backup cifrati del backend e registro degli amministratori completo, ancorato su Besu; manca il backup delle chiavi del gateway."},
+     "dopo": 0.5, "dopo_perche": "Backup cifrati del backend e registro degli amministratori completo, ancorato su Besu; le chiavi del gateway restano senza copie (limite accettato nella DPIA)."},
     {"id": "A.13", "nome": "Sicurezza delle comunicazioni", "valore": 1, "perche": "mTLS TLS 1.3, servizi esposti solo in locale, rete Besu permissioned."},
     {"id": "A.14", "nome": "Acquisizione, sviluppo e manutenzione dei sistemi", "valore": 1, "perche": "Test automatici su tutti i componenti, vettori di interoperabilità, collaudo hardware."},
     {"id": "A.15", "nome": "Relazioni con i fornitori", "valore": null, "perche": "Non applicabile: nessun responsabile esterno, tutto è gestito dal titolare. Escluso dal calcolo (peso uniforme sugli altri controlli)."},

@@ -14,7 +14,8 @@ import { createApiApp } from '../src/api.js';
 import { createAuthenticator, newToken } from '../src/api-users.js';
 import { loadConfig } from '../src/config.js';
 import { MemoryEventStore } from '../src/store/memory-store.js';
-import { FakeRegistry, T0, WINDOW_MS } from './fake-registry.js';
+import { FakeRegistry, T0, WINDOW_MS, receive } from './fake-registry.js';
+import { DEMO_SUBJECT } from './helpers.js';
 
 const TOKEN = 'test-auditor-token-0123456789abcdef';
 const SUBJECT = 'a'.repeat(64);
@@ -427,5 +428,96 @@ describe('utenti nominativi della dashboard', () => {
     await new Promise((r) => { setTimeout(r, 20); });
     writeUsers();
     assert.equal((await get('/api/me', dpo.token)).status, 200);
+  });
+});
+
+describe('diritto di accesso dell\'interessato', () => {
+  const OTHER = 'ab'.repeat(32);
+  let server;
+  let baseUrl;
+  let dir;
+  let store;
+  let registry;
+  const dpo = newToken();
+  const audit = newToken();
+
+  before(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'api-users-'));
+    const file = join(dir, 'api-users.json');
+    writeFileSync(file, JSON.stringify({
+      users: [
+        { id: 'l.bianchi', name: 'Laura Bianchi', role: 'DPO', token_sha256: dpo.tokenSha256, created_at: '2026-12-15T10:00:00Z', revoked_at: null },
+        { id: 'm.rossi', name: 'Mario Rossi', role: 'AUDITOR', token_sha256: audit.tokenSha256, created_at: '2026-12-15T10:00:00Z', revoked_at: null },
+      ],
+    }));
+    store = new MemoryEventStore();
+    const clock = { now: T0 };
+    registry = new FakeRegistry(clock);
+    // Due eventi dell'interessato in due finestre diverse e uno di un altro addetto.
+    await receive(store, 'gw-a', 1, T0 + 10_000);
+    await receive(store, 'gw-a', 2, T0 + 20_000, { subject: OTHER });
+    await receive(store, 'gw-b', 1, T0 + WINDOW_MS + 5_000);
+    clock.now = T0 + 2 * WINDOW_MS + 30_000;
+    const anchorer = new BatchAnchorer({ store, registry, now: () => new Date(clock.now), startedAt: new Date(T0), log: () => {} });
+    await anchorer.init();
+    await anchorer.runOnce();
+    const app = createApiApp({
+      store, authenticator: createAuthenticator({ usersFile: file }), registry, windowMs: WINDOW_MS,
+    });
+    await new Promise((resolve) => {
+      server = app.listen(0, '127.0.0.1', resolve);
+    });
+    baseUrl = `http://127.0.0.1:${server.address().port}`;
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    rmSync(dir, { recursive: true });
+  });
+
+  const request = (token, body) => fetch(`${baseUrl}/api/subject-access`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const motivazione = 'Richiesta di accesso dell\'interessato del 15/12';
+
+  it('è riservato al DPO', async () => {
+    const res = await request(audit.token, { subject: DEMO_SUBJECT, motivazione });
+    assert.equal(res.status, 403);
+  });
+
+  it('richiede motivazione e pseudonimo valido', async () => {
+    assert.equal((await request(dpo.token, { subject: DEMO_SUBJECT })).status, 400);
+    assert.equal((await request(dpo.token, { subject: 'xyz', motivazione })).status, 400);
+  });
+
+  it('restituisce solo gli eventi dell\'interessato e lo notifica on-chain con la sua finalità', async () => {
+    const before = registry.accesses.length;
+    const res = await request(dpo.token, { subject: DEMO_SUBJECT, motivazione });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.subject, DEMO_SUBJECT);
+    assert.equal(body.events.length, 2);
+    assert.ok(body.events.every((e) => e.gateway_id === 'gw-a' || e.gateway_id === 'gw-b'));
+    assert.equal(body.batches.length, 2);
+    const notified = registry.accesses.slice(before);
+    assert.deepEqual(notified.map((a) => [a.purpose, a.actorRole]), [['DIRITTO_ACCESSO', 'DPO'], ['DIRITTO_ACCESSO', 'DPO']]);
+    const log = await (await fetch(`${baseUrl}/api/consultations`, { headers: { Authorization: `Bearer ${audit.token}` } })).json();
+    const entry = log.items.find((c) => c.action === 'subject_access');
+    assert.equal(entry.actor_id, 'l.bianchi');
+    assert.equal(entry.purpose, 'DIRITTO_ACCESSO');
+    assert.ok(entry.subject_hint && !entry.subject_hint.includes(DEMO_SUBJECT), 'nel registro solo lo pseudonimo abbreviato');
+  });
+
+  it('si ferma, senza restituire dati, se la finalità non è ammessa sul contratto', async () => {
+    registry.allowedPurposes.delete('DIRITTO_ACCESSO');
+    try {
+      const res = await request(dpo.token, { subject: DEMO_SUBJECT, motivazione });
+      assert.equal(res.status, 503);
+      assert.equal((await res.json()).events, undefined);
+    } finally {
+      registry.allowedPurposes.add('DIRITTO_ACCESSO');
+    }
   });
 });

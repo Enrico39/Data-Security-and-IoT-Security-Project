@@ -21,6 +21,7 @@ const AUDIT_ANCHOR_ABI = [
   'function anchorBatch(uint64 batchId, bytes32 commitment, uint64 windowId)',
   'function eraseBatch(uint64 batchId)',
   'function notifyAccess(uint64 batchId, bytes32 purpose, bytes32 actorRole)',
+  'function isPurposeAllowed(bytes32 purpose) view returns (bool)',
 ];
 
 /** Stato di un lotto nel contratto (enum BatchStatus). */
@@ -146,5 +147,14 @@ export class BesuAnchorRegistry {
    */
   async notifyAccess(batchId, purpose, actorRole) {
     return this.#send('notifyAccess', [batchId, encodeBytes32String(purpose), encodeBytes32String(actorRole)]);
+  }
+
+  /**
+   * Vero se la finalità è ammessa dal contratto (setPurpose dell'amministratore).
+   * @param {string} purpose
+   * @returns {Promise<boolean>}
+   */
+  async isPurposeAllowed(purpose) {
+    return this.contract.isPurposeAllowed(encodeBytes32String(purpose));
   }
 }

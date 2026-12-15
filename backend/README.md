@@ -157,7 +157,18 @@ Le regole seguono il registro dei trattamenti (`docs/compliance/`):
 - **Chiusura motivata.** Un allarme si chiude una sola volta, con una motivazione che resta salvata nell'allarme.
 - **Registro delle consultazioni.** Indagini, verifiche di prova, chiusure e blocchi di conservazione vengono annotati nella collezione `consultations` con istante, chi ha agito, finalità, ruolo, motivazione, lotti e blocchi della notifica. Sulla catena va solo il ruolo, mai l'identità della persona. Si consulta con `GET /api/consultations` e nella scheda "Consultazioni" della dashboard, e si cancella con lo stesso periodo di conservazione degli eventi. La motivazione resta fuori dalla catena, perché è testo libero.
 
-Limite: l'API distingue le persone ma non limita le operazioni per ruolo (tutti i ruoli possono indagare, chiudere e conservare). Restrizioni per ruolo sono un'evoluzione possibile.
+- **Diritto di accesso dell'interessato (art. 15 GDPR).** Quando un addetto chiede i propri dati, il DPO, e solo lui, estrae dalla scheda "Consultazioni" tutti gli eventi conservati con il suo pseudonimo (`POST /api/subject-access`, con `subject` e `motivazione`), e li consegna all'interessato come file JSON. Lo pseudonimo si ricava dall'elenco del responsabile della biosicurezza (vedi `docs/compliance/07-procedure.md`, procedura 2.6). Come per le indagini, l'estrazione è notificata sulla catena prima di restituire i dati, ma con una finalità propria, `DIRITTO_ACCESSO`, ed è annotata nel registro delle consultazioni con lo pseudonimo abbreviato.
+
+La finalità `DIRITTO_ACCESSO` è ammessa dai contratti installati con lo script attuale. Su un contratto `AuditAnchor` installato prima va ammessa una volta, dall'amministratore:
+
+```bash
+cd ../blockchain
+(set -a; . ../backend/.env; set +a; PURPOSE=DIRITTO_ACCESSO npx hardhat run scripts/allow-purpose.ts --network besu)
+```
+
+Senza, l'estrazione viene rifiutata con un messaggio che indica questo comando, e nessun dato viene restituito.
+
+Limite: a parte il diritto di accesso, riservato al DPO, l'API distingue le persone ma non limita le operazioni per ruolo (tutti i ruoli possono indagare, chiudere e conservare). Altre restrizioni per ruolo sono un'evoluzione possibile.
 
 ## Ancoraggio dei lotti
 

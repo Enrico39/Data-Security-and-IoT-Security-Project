@@ -26,6 +26,12 @@ export class FakeRegistry {
     this.erasures = 0;
     this.failNextSend = false;
     this.crashAfterNextSend = false;
+    /** Finalità ammesse, come dopo setPurpose nel deploy. */
+    this.allowedPurposes = new Set(['AUDIT_SICUREZZA', 'DIRITTO_ACCESSO']);
+  }
+
+  async isPurposeAllowed(purpose) {
+    return this.allowedPurposes.has(purpose);
   }
 
   async windowSeconds() { return BigInt(WINDOW_S); }
@@ -76,6 +82,7 @@ export class FakeRegistry {
   }
 
   async notifyAccess(batchId, purpose, actorRole) {
+    if (!this.allowedPurposes.has(purpose)) throw new Error(`PurposeNotAllowed(${purpose})`);
     this.accesses.push({ batchId, purpose, actorRole });
     return { txHash: `0x${'cd'.repeat(32)}`, blockNumber: 99 };
   }
@@ -89,9 +96,10 @@ const keys = generateGatewayKeys();
  * @param {string} gatewayId
  * @param {number} seq
  * @param {number} receivedAtMs
+ * @param {object} [fields] - Campi dell'evento da sostituire, per esempio subject.
  */
-export async function receive(store, gatewayId, seq, receivedAtMs) {
-  const event = makeEvent({ gateway_id: gatewayId, seq, ts: new Date(receivedAtMs).toISOString() });
+export async function receive(store, gatewayId, seq, receivedAtMs, fields = {}) {
+  const event = makeEvent({ gateway_id: gatewayId, seq, ts: new Date(receivedAtMs).toISOString(), ...fields });
   const envelope = signEvent(event, keys.privateKey, `${gatewayId}-k1`);
   await store.insertEvent({
     gatewayId,

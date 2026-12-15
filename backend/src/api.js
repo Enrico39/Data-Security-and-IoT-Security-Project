@@ -4,6 +4,7 @@
  * Espone solo gli endpoint necessari alla consultazione e verifica:
  * - GET  /api/health                          stato del servizio (pubblico, senza dati)
  * - GET  /api/me                              utente collegato: identificativo, nome e ruolo
+ * - POST /api/subject-access                  solo DPO: eventi di un interessato, per il diritto di accesso
  * - GET  /api/overview                        riepilogo contatori, gateway e stato Besu
  * - GET  /api/events                          eventi verificati con filtri
  * - GET  /api/batches                         lotti ancorati/cancellati (mai il nonce)
@@ -48,6 +49,17 @@ const MAX_LIMIT = 200;
 
 /** Finalità registrata sul contratto: è l'unica ammessa da deploy-audit-anchor.ts. */
 const PURPOSE = 'AUDIT_SICUREZZA';
+
+/**
+ * Finalità del diritto di accesso dell'interessato (art. 15 GDPR). È distinta
+ * da AUDIT_SICUREZZA, così sulla catena si vede per quale motivo i dati sono
+ * stati consultati; va ammessa sul contratto con setPurpose
+ * (blockchain/scripts/allow-purpose.ts).
+ */
+const ACCESS_PURPOSE = 'DIRITTO_ACCESSO';
+
+/** Ruolo autorizzato a rispondere alle richieste di accesso. */
+const ACCESS_ROLE = 'DPO';
 
 /** Lunghezza minima e massima della motivazione di indagini e chiusure. */
 const NOTE_MIN = 10;
@@ -546,11 +558,88 @@ export function createApiApp({
           note: c.note,
           alert_id: c.alertId,
           hold_id: c.holdId ?? null,
+          subject_hint: c.subjectHint ?? null,
           gateway_id: c.gatewayId,
           seq: c.seq,
           batches: c.batches,
           access_blocks: c.accessBlocks,
         })),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Diritto di accesso (art. 15 GDPR): il DPO estrae tutti gli eventi
+  // conservati di un addetto, a partire dal suo pseudonimo, per consegnarli
+  // all'interessato. È l'unica operazione riservata a un ruolo.
+  app.post('/api/subject-access', async (req, res, next) => {
+    try {
+      if (res.locals.actor.role !== ACCESS_ROLE) {
+        res.status(403).json({ error: 'Solo il DPO può estrarre i dati di un interessato' });
+        return;
+      }
+      const note = readNote(req.body);
+      if (!note) {
+        res.status(400).json({ error: NOTE_ERROR });
+        return;
+      }
+      const subject = typeof req.body?.subject === 'string' ? req.body.subject.trim().toLowerCase() : '';
+      if (!/^[0-9a-f]{64}$/.test(subject)) {
+        res.status(400).json({ error: 'Pseudonimo non valido: servono 64 caratteri esadecimali' });
+        return;
+      }
+
+      const records = await store.eventsBySubject(subject);
+      const batches = [...new Set(records.map((r) => r.batchId).filter((b) => b !== null && b !== undefined))]
+        .sort((a, b) => a - b);
+
+      // Come per le indagini, la consultazione si notifica sulla catena prima
+      // di restituire i dati, con la finalità del diritto di accesso.
+      const accessBlocks = [];
+      if (registry && batches.length > 0) {
+        if (!(await registry.isPurposeAllowed(ACCESS_PURPOSE))) {
+          res.status(503).json({
+            error: `La finalità ${ACCESS_PURPOSE} non è ammessa sul contratto: va abilitata con blockchain/scripts/allow-purpose.ts`,
+          });
+          return;
+        }
+        for (const batchId of batches) {
+          const receipt = await registry.notifyAccess(BigInt(batchId), ACCESS_PURPOSE, res.locals.actor.role);
+          accessBlocks.push(receipt.blockNumber);
+        }
+      }
+      await store.logConsultation({
+        at: new Date(),
+        action: 'subject_access',
+        purpose: ACCESS_PURPOSE,
+        role: res.locals.actor.role,
+        actorId: res.locals.actor.id,
+        note,
+        subjectHint: pseudonymHint(subject),
+        batches,
+        accessBlocks,
+      });
+      log('info', 'estrazione per diritto di accesso', {
+        subject_hint: pseudonymHint(subject), events: records.length, batches, access_blocks: accessBlocks,
+      });
+
+      res.json({
+        generated_at: new Date().toISOString(),
+        subject,
+        notice: 'Eventi di accesso al laboratorio registrati con il tuo pseudonimo e ancora conservati. '
+          + 'Gli eventi si cancellano automaticamente 12 mesi dopo la ricezione.',
+        events: records.map((r) => ({
+          ts: r.envelope.event.ts,
+          gateway_id: r.gatewayId,
+          type: r.envelope.event.type,
+          reason: r.envelope.event.reason ?? null,
+          factors: r.envelope.event.factors ?? null,
+          online: r.envelope.event.online,
+          batch_id: r.batchId ?? null,
+        })),
+        batches,
+        access_blocks: accessBlocks,
       });
     } catch (err) {
       next(err);

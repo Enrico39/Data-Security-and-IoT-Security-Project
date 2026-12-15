@@ -68,7 +68,7 @@ Per ogni principio si indica l'esito, come nello strumento della CNIL: **accetta
 | Diritto | Misure | Esito |
 |---|---|---|
 | Informazione (artt. 12–13) | [Informativa](06-informativa.md) consegnata prima del rilascio del badge e illustrata nella formazione sul rischio biologico | Accettabile |
-| Accesso (art. 15) | Richiesta al DPO; gli eventi di una persona si ritrovano tramite il suo pseudonimo | Migliorabile: manca una funzione che estragga in modo tracciato tutti gli eventi di un addetto |
+| Accesso (art. 15) | Richiesta al DPO, che estrae dalla dashboard tutti gli eventi conservati dell'addetto; operazione riservata al DPO, notificata su Besu con finalità `DIRITTO_ACCESSO` e annotata nel registro delle consultazioni ([procedura 2.6](07-procedure.md#26-richieste-di-accesso-dellinteressato)) | Accettabile |
 | Rettifica (art. 16) | Ruolo e turni si correggono sul gateway; gli eventi firmati non si modificano, ma si annota una rettifica | Accettabile |
 | Cancellazione e limitazione (artt. 17–18) | Cancellazione automatica a 12 mesi; blocchi di conservazione per le limitazioni durante un'indagine | Accettabile |
 | Opposizione (art. 21) | Valutazione caso per caso per T2 (vedi [basi giuridiche](02-basi-giuridiche.md#diritto-di-opposizione)) | Accettabile |
@@ -154,23 +154,24 @@ Il piano agisce soprattutto sulla **rilevabilità** e sull'**attribuzione** degl
 | Utenti nominativi della dashboard con ruolo, revoca immediata e attribuzione di ogni consultazione | Accesso illegittimo (M-10) | `backend/src/api-users.js`; procedura 3 |
 | Informativa agli addetti | Principio di trasparenza | [06-informativa.md](06-informativa.md) |
 | Procedure di gestione degli incidenti e delle violazioni, degli addetti, degli utenti, degli amministratori e delle copie | Tutti gli eventi | [07-procedure.md](07-procedure.md) |
+| Estrazione tracciata degli eventi di un addetto, riservata al DPO, per il diritto di accesso | Diritto di accesso (2.2) | `POST /api/subject-access`, scheda "Consultazioni"; procedura 2.6 |
 
 **Misure ancora da attuare:**
 
 | Misura | Rischio trattato | Responsabile | Priorità |
 |---|---|---|---|
 | Comando di cancellazione delle credenziali 12 mesi dopo la revoca | Conservazione (principio 2.1) | Sviluppo del gateway | Alta |
-| Estrazione tracciata degli eventi di un addetto, per il diritto di accesso | Diritto di accesso (2.2) | Sviluppo del backend | Alta |
-| Backup delle chiavi del gateway (`K_pseud`, chiave di firma), o limite dichiarato | Scomparsa | Sviluppo del gateway | Media |
 | Politica di sicurezza approvata formalmente | Controllo A.5 | Titolare | Media |
 | Account nominativi per gli amministratori di MongoDB | Accesso illegittimo (M-12) | Amministratori di sistema | Media |
 | Protezione delle chiavi sul gateway (cifratura della microSD o modulo sicuro) | Accesso illegittimo (M-04) | Sviluppo del gateway | Media |
 | Chiave publisher di Besu in un modulo hardware; replica del database e più nodi Besu | Modifica e scomparsa (M-17, M-18) | Amministratori di sistema | Bassa nel prototipo |
 | Badge DESFire con autenticazione AES; misura fisica contro l'ingresso al seguito | Biosicurezza (M-01, M-15) | Titolare | Fuori dal prototipo |
 
+**Limite accettato.** Le chiavi del gateway (`K_pseud` e chiave di firma) non hanno copie di sicurezza, perché una copia sarebbe un altro punto da cui sottrarle. Se il gateway va perso, si rigenerano le chiavi e si registrano di nuovo gli addetti: i nuovi eventi avranno pseudonimi diversi. Gli eventi già registrati restano attribuibili, perché il responsabile della biosicurezza annota nell'elenco lo pseudonimo di ogni addetto ([procedura 2.1](07-procedure.md#21-autorizzazione-di-un-nuovo-addetto)).
+
 ### 4.3 Parere del DPO
 
-*Scenario.* Il DPO ritiene che il trattamento sia necessario e proporzionato alla tutela della biosicurezza e della salute degli addetti, e che i rischi residui siano accettabili. Raccomanda di attuare entro la messa in esercizio le due misure ad alta priorità (cancellazione delle credenziali e diritto di accesso) e di verificare nella prima revisione l'applicazione delle procedure.
+*Scenario.* Il DPO ritiene che il trattamento sia necessario e proporzionato alla tutela della biosicurezza e della salute degli addetti, e che i rischi residui siano accettabili. Raccomanda di attuare entro la messa in esercizio la misura ad alta priorità (cancellazione delle credenziali) e di verificare nella prima revisione l'applicazione delle procedure.
 
 ### 4.4 Opinione degli interessati
 

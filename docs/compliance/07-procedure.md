@@ -9,7 +9,7 @@ Le misure tecniche del varco servono solo se qualcuno le usa nel modo giusto e a
 | # | Procedura | Responsabile | Controlli dell'analisi del rischio |
 |---|---|---|---|
 | 1 | Gestione degli incidenti e delle violazioni dei dati | Auditor della sicurezza, con il DPO | A.16 |
-| 2 | Gestione degli addetti e delle credenziali | Responsabile della biosicurezza | A.7, A.9, C.1–C.4 |
+| 2 | Gestione degli addetti e delle credenziali, richieste di accesso | Responsabile della biosicurezza, con il DPO | A.7, A.9, C.1–C.4 |
 | 3 | Gestione degli utenti della dashboard | Amministratore di sistema, su richiesta del DPO | A.9 |
 | 4 | Amministratori di sistema | Datore di lavoro, con il DPO | A.6, A.9, A.12 |
 | 5 | Copie di sicurezza e ripristino | Amministratore di sistema; chiave privata custodita dal DPO | A.12, A.17 |
@@ -78,7 +78,11 @@ L'auditor chiude l'allarme dalla dashboard con una motivazione e, a indagine con
 1. Il responsabile del laboratorio chiede per iscritto l'autorizzazione, indicando ruolo e turni.
 2. Il responsabile della biosicurezza verifica che l'addetto abbia completato la formazione sul rischio biologico (art. 278 TUSL) e gli consegna l'[informativa](06-informativa.md), facendosene firmare la ricevuta.
 3. Registra l'addetto su ogni gateway con `python3 provision.py add-operator --id <id> --uid <UID> --role <ruolo>`, senza indicare il PIN: il PIN di 6 cifre è **generato a caso dal sistema** e mostrato una sola volta: il responsabile lo comunica all'addetto di persona, senza scriverlo né inviarlo per e-mail.
-4. Consegna il badge e annota nell'elenco degli addetti la corrispondenza fra identificativo, nome, matricola e badge.
+4. Consegna il badge e annota nell'elenco degli addetti la corrispondenza fra identificativo, nome, matricola, badge e **pseudonimo**. Lo pseudonimo completo si legge sul gateway, dalla cartella `gateway/`:
+   ```bash
+   python3 -c "import sqlite3; print(sqlite3.connect('data/gateway.db').execute('SELECT subject FROM operators WHERE operator_id = ?', ('op-01',)).fetchone()[0])"
+   ```
+   Annotarlo nell'elenco serve a due cose: rispondere alle richieste di accesso (2.6) e attribuire gli eventi già registrati anche se il gateway, che non ha copie di sicurezza delle sue chiavi, andasse perso.
 
 ### 2.2 Revoca
 
@@ -101,6 +105,13 @@ Ogni **tre mesi** il responsabile della biosicurezza confronta l'elenco degli au
 ### 2.5 Custodia dell'elenco
 
 L'elenco cartaceo, o il file che lo sostituisce, è custodito dal responsabile della biosicurezza in un armadio chiuso a chiave, o cifrato se elettronico, e non si porta fuori dall'ufficio. Ne esiste una sola copia di lavoro.
+
+### 2.6 Richieste di accesso dell'interessato
+
+1. L'addetto chiede i propri dati al DPO, anche a voce; il DPO annota data e richiesta.
+2. Il responsabile della biosicurezza comunica al DPO lo pseudonimo dell'addetto, dall'elenco.
+3. Il DPO, collegato alla dashboard con il proprio utente, estrae gli eventi dalla scheda "Consultazioni" (modulo "Diritto di accesso dell'interessato"), con una motivazione che richiama la richiesta. L'estrazione è notificata su Besu con finalità `DIRITTO_ACCESSO` e annotata nel registro delle consultazioni.
+4. Il DPO consegna il file all'addetto entro un mese dalla richiesta (art. 12, par. 3), insieme alle informazioni dell'[informativa](06-informativa.md), e cancella il file dal proprio computer.
 
 ---
 

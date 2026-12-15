@@ -199,6 +199,22 @@ export class MongoEventStore {
   }
 
   /** Evento archiviato, o null. */
+  /**
+   * Tutti gli eventi conservati di uno pseudonimo, in ordine di istante, per
+   * il diritto di accesso dell'interessato. Le richieste sono rare e la
+   * collezione piccola: basta una scansione, senza un indice dedicato.
+   * @param {string} subject
+   */
+  async eventsBySubject(subject) {
+    const docs = await this.events
+      .find({ 'envelope.event.subject': subject })
+      .sort({ 'envelope.event.ts': 1, gateway_id: 1, seq: 1 })
+      .toArray();
+    return docs.map((d) => ({
+      gatewayId: d.gateway_id, seq: d.seq, envelope: d.envelope, receivedAt: d.received_at, batchId: d.batch_id, anchoredAt: d.anchored_at,
+    }));
+  }
+
   async findEvent(gatewayId, seq) {
     const d = await this.events.findOne({ gateway_id: gatewayId, seq });
     return d ? { gatewayId: d.gateway_id, seq: d.seq, envelope: d.envelope, receivedAt: d.received_at, batchId: d.batch_id, anchoredAt: d.anchored_at } : null;
@@ -488,6 +504,7 @@ export class MongoEventStore {
       note: e.note ?? null,
       alert_id: e.alertId ?? null,
       hold_id: e.holdId ?? null,
+      subject_hint: e.subjectHint ?? null,
       gateway_id: e.gatewayId ?? null,
       seq: e.seq ?? null,
       batches: e.batches,
@@ -510,6 +527,7 @@ export class MongoEventStore {
       note: d.note,
       alertId: d.alert_id,
       holdId: d.hold_id ?? null,
+      subjectHint: d.subject_hint ?? null,
       gatewayId: d.gateway_id,
       seq: d.seq,
       batches: d.batches,

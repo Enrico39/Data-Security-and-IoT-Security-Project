@@ -267,7 +267,7 @@ Quando un auditor consulta dalla dashboard i dati di un lotto, il backend chiama
 
 Gli elenchi della dashboard mostrano solo uno pseudonimo abbreviato (primi 8 e ultimi 4 caratteri) e non sono notificati: servono a orientarsi, non a ricondurre gli eventi a una persona.
 
-- `purpose` deve essere fra le finalità ammesse dall'amministratore del contratto (oggi `AUDIT_SICUREZZA`);
+- `purpose` deve essere fra le finalità ammesse dall'amministratore del contratto (`AUDIT_SICUREZZA` per le indagini, `DIRITTO_ACCESSO` per le risposte al diritto di accesso dell'interessato);
 - `actorRole` è un ruolo (`AUDITOR`, `DPO`), mai l'identità della persona.
 
 La motivazione scritta dall'auditor è testo libero e potrebbe contenere dati personali: resta fuori dalla catena, nel registro delle consultazioni del backend (collezione `consultations`), insieme ai lotti e ai blocchi della notifica.

@@ -10,7 +10,8 @@
  *
  * Account usati, nell'ordine di hardhat.config.ts:
  * - il primo (BESU_ADMIN_PRIVATE_KEY) installa il contratto, ne amministra
- *   ruoli e finalità e dichiara la finalità di audit;
+ *   ruoli e finalità e dichiara le finalità di accesso ammesse (audit di
+ *   sicurezza e diritto di accesso dell'interessato);
  * - il secondo (BESU_PUBLISHER_PRIVATE_KEY) riceve PUBLISHER_ROLE: è
  *   l'account con cui il backend registrerà lotti, cancellazioni e accessi.
  *
@@ -23,8 +24,12 @@ import { network } from "hardhat";
 
 const { ethers } = await network.getOrCreate();
 
-/** Finalità ammesse al momento dell'installazione (registro dei trattamenti, art. 30). */
-const INITIAL_PURPOSES = ["AUDIT_SICUREZZA"];
+/**
+ * Finalità ammesse al momento dell'installazione (registro dei trattamenti,
+ * art. 30): indagini di sicurezza e risposte al diritto di accesso (art. 15).
+ * Su un contratto già installato si aggiungono con scripts/allow-purpose.ts.
+ */
+const INITIAL_PURPOSES = ["AUDIT_SICUREZZA", "DIRITTO_ACCESSO"];
 
 const [admin, publisher] = await ethers.getSigners();
 const windowSeconds = BigInt(process.env.ANCHOR_WINDOW_SECONDS ?? "3600");

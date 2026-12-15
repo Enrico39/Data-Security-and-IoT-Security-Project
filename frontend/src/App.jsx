@@ -35,6 +35,7 @@ const ACTION_LABELS = {
   close_alert: 'Chiusura allarme',
   create_hold: 'Conservazione per indagine',
   release_hold: 'Revoca conservazione',
+  subject_access: "Accesso dell'interessato",
 };
 
 /**
@@ -89,6 +90,10 @@ export default function App() {
   const [consultations, setConsultations] = useState([]);
   const [holds, setHolds] = useState([]);
   const [holdForm, setHoldForm] = useState({ from: '', to: '', note: '', error: '', loading: false });
+  // Diritto di accesso dell'interessato: modulo riservato al DPO.
+  const [accessForm, setAccessForm] = useState({ subject: '', note: '', error: '', loading: false, done: '' });
+  const accessSubjectId = useId();
+  const accessNoteId = useId();
   const [loadError, setLoadError] = useState('');
   const [lastUpdated, setLastUpdated] = useState(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -267,6 +272,41 @@ export default function App() {
       await refreshAll();
     } catch (err) {
       setHoldForm((f) => ({ ...f, loading: false, error: err.message }));
+    }
+  }
+
+  /**
+   * Diritto di accesso (art. 15 GDPR): il DPO estrae gli eventi di un
+   * interessato e li scarica come file JSON da consegnargli. Il file si crea
+   * nel browser, senza passare da altri servizi.
+   */
+  async function handleSubjectAccessSubmit(e) {
+    e.preventDefault();
+    const subject = accessForm.subject.trim().toLowerCase();
+    const note = accessForm.note.trim();
+    if (!/^[0-9a-f]{64}$/.test(subject) || note.length < NOTE_MIN) {
+      setAccessForm((f) => ({
+        ...f, done: '', error: `Indicare lo pseudonimo completo (64 caratteri esadecimali) e una motivazione di almeno ${NOTE_MIN} caratteri.`,
+      }));
+      return;
+    }
+    setAccessForm((f) => ({ ...f, loading: true, error: '', done: '' }));
+    try {
+      const report = await api.subjectAccess(token, subject, note);
+      const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `accesso-interessato-${subject.slice(0, 8)}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setAccessForm({
+        subject: '', note: '', error: '', loading: false,
+        done: `Estratti ${report.events.length} eventi: file scaricato. Consegnarlo all'interessato e cancellarlo da questo computer.`,
+      });
+      await refreshAll();
+    } catch (err) {
+      setAccessForm((f) => ({ ...f, loading: false, error: err.message }));
     }
   }
 
@@ -694,6 +734,52 @@ export default function App() {
           hidden={tab !== 'consultations'}
           className="panel"
         >
+          {me?.role === 'DPO' && (
+            <>
+              <p className="muted">
+                Diritto di accesso dell&apos;interessato (art. 15 GDPR): indicare lo pseudonimo completo
+                dell&apos;addetto, ricavato dall&apos;elenco del responsabile della biosicurezza. L&apos;estrazione è
+                notificata su Besu con finalità DIRITTO_ACCESSO e annotata qui sotto.
+              </p>
+              <form className="hold-form" onSubmit={handleSubjectAccessSubmit}>
+                <label htmlFor={accessSubjectId} className="hold-note">
+                  Pseudonimo dell&apos;interessato
+                  <input
+                    id={accessSubjectId}
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={64}
+                    value={accessForm.subject}
+                    onChange={(e) => setAccessForm((f) => ({ ...f, subject: e.target.value }))}
+                  />
+                </label>
+                <label htmlFor={accessNoteId} className="hold-note">
+                  Motivazione
+                  <input
+                    id={accessNoteId}
+                    type="text"
+                    maxLength={500}
+                    value={accessForm.note}
+                    onChange={(e) => setAccessForm((f) => ({ ...f, note: e.target.value }))}
+                  />
+                </label>
+                <button type="submit" className="btn btn-primary" disabled={accessForm.loading}>
+                  Estrai i dati
+                </button>
+              </form>
+              {accessForm.error && (
+                <p className="error-banner" role="alert">
+                  {accessForm.error}
+                </p>
+              )}
+              {accessForm.done && (
+                <p className="muted" role="status">
+                  {accessForm.done}
+                </p>
+              )}
+            </>
+          )}
           <div className="table-wrapper" role="region" aria-labelledby={consultationsCaptionId} tabIndex={0}>
             <table className="events-table">
               <caption id={consultationsCaptionId} className="sr-only">
@@ -729,7 +815,9 @@ export default function App() {
                           ? `allarme ${shortHex(c.alert_id, 8, 4)}`
                           : c.hold_id
                             ? `blocco ${shortHex(c.hold_id, 8, 4)}`
-                            : `${c.gateway_id} #${c.seq}`}
+                            : c.subject_hint
+                              ? `interessato ${c.subject_hint}`
+                              : `${c.gateway_id} #${c.seq}`}
                       </td>
                       <td className="mono">{c.actor_id || '—'}</td>
                       <td className="mono">
