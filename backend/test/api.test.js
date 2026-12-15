@@ -3,11 +3,15 @@
  */
 
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { PinFailureDetector } from '../src/alerts.js';
 import { BatchAnchorer } from '../src/anchor/anchorer.js';
 import { createApiApp } from '../src/api.js';
+import { createAuthenticator, newToken } from '../src/api-users.js';
 import { loadConfig } from '../src/config.js';
 import { MemoryEventStore } from '../src/store/memory-store.js';
 import { FakeRegistry, T0, WINDOW_MS } from './fake-registry.js';
@@ -298,6 +302,8 @@ describe('configurazione API HTTP', () => {
     MQTT_URL: 'mqtt://127.0.0.1:1884',
     MQTT_BACKEND_USER: 'b',
     MQTT_BACKEND_PASSWORD: 'p',
+    // File degli utenti inesistente, per non dipendere da quello locale.
+    API_USERS_FILE: join(tmpdir(), 'utenti-inesistenti-per-test.json'),
   };
 
   it('è disattivata se API_AUDITOR_TOKEN manca', () => {
@@ -310,6 +316,116 @@ describe('configurazione API HTTP', () => {
 
   it('accetta token valido e porta personalizzata', () => {
     const cfg = loadConfig({ ...baseEnv, API_AUDITOR_TOKEN: TOKEN, API_PORT: '4001' });
-    assert.deepEqual(cfg.api, { host: '127.0.0.1', port: 4001, auditorToken: TOKEN });
+    assert.deepEqual(cfg.api, {
+      host: '127.0.0.1', port: 4001, auditorToken: TOKEN, usersFile: baseEnv.API_USERS_FILE,
+    });
+  });
+
+  it('si attiva con il solo file degli utenti, senza token unico', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'api-users-'));
+    const file = join(dir, 'api-users.json');
+    writeFileSync(file, JSON.stringify({ users: [] }));
+    try {
+      const cfg = loadConfig({ ...baseEnv, API_USERS_FILE: file });
+      assert.equal(cfg.api.auditorToken, null);
+      assert.equal(cfg.api.usersFile, file);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+});
+
+describe('utenti nominativi della dashboard', () => {
+  let server;
+  let baseUrl;
+  let dir;
+  let file;
+  let registry;
+  const dpo = newToken();
+  const audit = newToken();
+  const revoked = newToken();
+
+  /** Scrive il file degli utenti. */
+  function writeUsers(extra = []) {
+    writeFileSync(file, JSON.stringify({
+      users: [
+        { id: 'l.bianchi', name: 'Laura Bianchi', role: 'DPO', token_sha256: dpo.tokenSha256, created_at: '2026-12-15T10:00:00Z', revoked_at: null },
+        { id: 'm.rossi', name: 'Mario Rossi', role: 'AUDITOR', token_sha256: audit.tokenSha256, created_at: '2026-12-15T10:00:00Z', revoked_at: null },
+        { id: 'g.verdi', name: 'Giulia Verdi', role: 'BIOSICUREZZA', token_sha256: revoked.tokenSha256, created_at: '2026-12-15T10:00:00Z', revoked_at: '2026-12-15T11:00:00Z' },
+        ...extra,
+      ],
+    }));
+  }
+
+  before(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'api-users-'));
+    file = join(dir, 'api-users.json');
+    writeUsers();
+    const store = new MemoryEventStore();
+    const clock = { now: T0 + WINDOW_MS + 30_000 };
+    registry = new FakeRegistry(clock);
+    const app = createApiApp({
+      store,
+      // Il token unico c'è, ma con il file degli utenti non deve valere.
+      authenticator: createAuthenticator({ usersFile: file, legacyToken: TOKEN }),
+      registry,
+      windowMs: WINDOW_MS,
+    });
+    await new Promise((resolve) => {
+      server = app.listen(0, '127.0.0.1', resolve);
+    });
+    baseUrl = `http://127.0.0.1:${server.address().port}`;
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    rmSync(dir, { recursive: true });
+  });
+
+  const get = (path, token) => fetch(`${baseUrl}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+
+  it('riconosce ogni persona dal proprio token', async () => {
+    assert.deepEqual(await (await get('/api/me', dpo.token)).json(), { id: 'l.bianchi', name: 'Laura Bianchi', role: 'DPO' });
+    assert.deepEqual(await (await get('/api/me', audit.token)).json(), { id: 'm.rossi', name: 'Mario Rossi', role: 'AUDITOR' });
+  });
+
+  it('rifiuta il token unico, i token revocati e quelli sconosciuti', async () => {
+    assert.equal((await get('/api/me', TOKEN)).status, 401);
+    assert.equal((await get('/api/me', revoked.token)).status, 401);
+    assert.equal((await get('/api/me', newToken().token)).status, 401);
+  });
+
+  it('registra chi agisce e notifica on-chain il suo ruolo', async () => {
+    const res = await fetch(`${baseUrl}/api/holds`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${dpo.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ motivazione: 'Verifica richiesta dal DPO', from: new Date(T0).toISOString(), to: new Date(T0 + WINDOW_MS).toISOString() }),
+    });
+    assert.equal(res.status, 201);
+    const body = await (await get('/api/consultations', audit.token)).json();
+    const entry = body.items.find((c) => c.action === 'create_hold');
+    assert.equal(entry.actor_id, 'l.bianchi');
+    assert.equal(entry.role, 'DPO');
+  });
+
+  it('applica subito una revoca, senza riavvio', async () => {
+    assert.equal((await get('/api/me', audit.token)).status, 200);
+    writeUsers();
+    const data = JSON.parse((await import('node:fs')).readFileSync(file, 'utf8'));
+    data.users[1].revoked_at = '2026-12-15T12:00:00Z';
+    // Tempo di modifica diverso, come avviene con una vera modifica del file.
+    await new Promise((r) => { setTimeout(r, 20); });
+    writeFileSync(file, JSON.stringify(data));
+    assert.equal((await get('/api/me', audit.token)).status, 401);
+    writeUsers();
+  });
+
+  it('rifiuta tutti se il file degli utenti non è valido', async () => {
+    await new Promise((r) => { setTimeout(r, 20); });
+    writeFileSync(file, JSON.stringify({ users: [{ id: 'x', name: '', role: 'ROOT', token_sha256: 'zz' }] }));
+    assert.equal((await get('/api/me', dpo.token)).status, 503);
+    await new Promise((r) => { setTimeout(r, 20); });
+    writeUsers();
+    assert.equal((await get('/api/me', dpo.token)).status, 200);
   });
 });

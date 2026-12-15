@@ -25,6 +25,7 @@ import mqtt from 'mqtt';
 
 import { PinFailureDetector } from './alerts.js';
 import { createApiApp } from './api.js';
+import { createAuthenticator } from './api-users.js';
 import { BatchAnchorer } from './anchor/anchorer.js';
 import { BesuAnchorRegistry } from './anchor/registry.js';
 import { RetentionManager } from './anchor/retention.js';
@@ -192,9 +193,13 @@ async function main() {
 
   let httpServer = null;
   if (config.api) {
+    const authenticator = createAuthenticator({
+      usersFile: config.api.usersFile,
+      legacyToken: config.api.auditorToken,
+    });
     const app = createApiApp({
       store,
-      auditorToken: config.api.auditorToken,
+      authenticator,
       registry,
       windowMs,
       contractAddress: config.anchor?.address ?? null,
@@ -207,9 +212,13 @@ async function main() {
       });
       server.on('error', reject);
     });
-    log('info', 'API HTTP auditor attiva', { url: `http://${config.api.host}:${config.api.port}` });
+    log('info', 'API HTTP auditor attiva', {
+      url: `http://${config.api.host}:${config.api.port}`,
+      // users: token personali dal file degli utenti; token: token unico del .env.
+      auth: authenticator.mode(),
+    });
   } else {
-    log('warn', 'API HTTP disattivata: API_AUDITOR_TOKEN assente in .env');
+    log('warn', 'API HTTP disattivata: nessun utente (npm run api-user) e API_AUDITOR_TOKEN assente in .env');
   }
 
   /** Chiude le connessioni in modo ordinato. */

@@ -474,7 +474,7 @@ export class MongoEventStore {
 
   /**
    * Aggiunge una voce al registro delle consultazioni.
-   * @param {{ at: Date, action: string, purpose: string, role: string, note?: string|null,
+   * @param {{ at: Date, action: string, purpose: string, role: string, actorId?: string|null, note?: string|null,
    *   alertId?: string|null, gatewayId?: string|null, seq?: number|null,
    *   batches: number[], accessBlocks: number[] }} e
    */
@@ -484,6 +484,7 @@ export class MongoEventStore {
       action: e.action,
       purpose: e.purpose,
       role: e.role,
+      actor_id: e.actorId ?? null,
       note: e.note ?? null,
       alert_id: e.alertId ?? null,
       hold_id: e.holdId ?? null,
@@ -505,6 +506,7 @@ export class MongoEventStore {
       action: d.action,
       purpose: d.purpose,
       role: d.role,
+      actorId: d.actor_id ?? null,
       note: d.note,
       alertId: d.alert_id,
       holdId: d.hold_id ?? null,

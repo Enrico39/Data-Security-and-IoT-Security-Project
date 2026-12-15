@@ -3,6 +3,7 @@
  *
  * Espone solo gli endpoint necessari alla consultazione e verifica:
  * - GET  /api/health                          stato del servizio (pubblico, senza dati)
+ * - GET  /api/me                              utente collegato: identificativo, nome e ruolo
  * - GET  /api/overview                        riepilogo contatori, gateway e stato Besu
  * - GET  /api/events                          eventi verificati con filtri
  * - GET  /api/batches                         lotti ancorati/cancellati (mai il nonce)
@@ -17,8 +18,10 @@
  * - POST /api/holds                           sospende la cancellazione per un allarme o un periodo
  * - POST /api/holds/:holdId/release           revoca motivata di un blocco
  *
- * Tutte le rotte tranne /api/health richiedono `Authorization: Bearer <token>`
- * confrontato in tempo costante contro API_AUDITOR_TOKEN.
+ * Tutte le rotte tranne /api/health richiedono `Authorization: Bearer <token>`.
+ * Il token è personale (src/api-users.js): ogni consultazione registra chi
+ * l'ha fatta e con quale ruolo, e il ruolo viene notificato anche on-chain.
+ * Senza file degli utenti vale il token unico API_AUDITOR_TOKEN (ruolo AUDITOR).
  *
  * Minimizzazione e accountability (art. 5 GDPR, registro dei trattamenti T2):
  * - gli elenchi mostrano solo uno pseudonimo abbreviato, sufficiente a
@@ -34,19 +37,17 @@
  *   codificata e il ruolo.
  */
 
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import express from 'express';
 
 import { buildEventProof, verifyEventProof } from './anchor/proof.js';
+import { createAuthenticator } from './api-users.js';
 
 /** Limite massimo di righe per singola richiesta di elenco. */
 const MAX_LIMIT = 200;
 
 /** Finalità registrata sul contratto: è l'unica ammessa da deploy-audit-anchor.ts. */
 const PURPOSE = 'AUDIT_SICUREZZA';
-
-/** Ruolo di chi consulta, registrato sul contratto. */
-const ROLE = 'AUDITOR';
 
 /** Lunghezza minima e massima della motivazione di indagini e chiusure. */
 const NOTE_MIN = 10;
@@ -102,19 +103,6 @@ function holdJson(h, windowMs) {
 const NOTE_ERROR = `Motivazione obbligatoria (da ${NOTE_MIN} a ${NOTE_MAX} caratteri)`;
 
 /**
- * Confronta due stringhe in tempo costante rispetto ai byte UTF-8.
- * @param {string} a
- * @param {string} b
- * @returns {boolean}
- */
-function constantTimeEqual(a, b) {
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return timingSafeEqual(bufA, bufB);
-}
-
-/**
  * Analizza il parametro `limit` della query string, restando in [1, MAX_LIMIT].
  * @param {unknown} raw
  * @param {number} [fallback]
@@ -131,7 +119,8 @@ function parseLimit(raw, fallback = 50) {
  * Crea l'applicazione Express della dashboard auditor.
  * @param {object} deps
  * @param {object} deps.store - MongoEventStore o MemoryEventStore.
- * @param {string} deps.auditorToken - Token segreto dell'auditor.
+ * @param {string} [deps.auditorToken] - Token unico dell'auditor, usato se non si passa `authenticator`.
+ * @param {{ authenticate(token: string): object|null }} [deps.authenticator] - Autenticazione dei token personali.
  * @param {object | null} [deps.registry] - BesuAnchorRegistry o FakeAnchorRegistry.
  * @param {number | null} [deps.windowMs] - Durata delle finestre in millisecondi.
  * @param {string | null} [deps.contractAddress] - Indirizzo del contratto AuditAnchor.
@@ -140,12 +129,16 @@ function parseLimit(raw, fallback = 50) {
  */
 export function createApiApp({
   store,
-  auditorToken,
+  auditorToken = null,
+  authenticator = null,
   registry = null,
   windowMs = null,
   contractAddress = null,
   log = () => {},
 }) {
+  // Senza autenticatore esplicito si usa il solo token unico (file degli
+  // utenti inesistente).
+  const auth = authenticator ?? createAuthenticator({ usersFile: null, legacyToken: auditorToken });
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '4kb' }));
@@ -173,12 +166,26 @@ export function createApiApp({
       res.status(401).json({ error: 'Autenticazione richiesta' });
       return;
     }
-    const candidate = header.slice('Bearer '.length);
-    if (!constantTimeEqual(candidate, auditorToken)) {
+    let actor;
+    try {
+      actor = auth.authenticate(header.slice('Bearer '.length));
+    } catch (err) {
+      // File degli utenti illeggibile o non valido: si rifiuta tutti.
+      log('error', 'elenco degli utenti della dashboard non valido', { error: err.message });
+      res.status(503).json({ error: 'Configurazione degli utenti non valida' });
+      return;
+    }
+    if (!actor) {
       res.status(401).json({ error: 'Token non valido' });
       return;
     }
+    res.locals.actor = actor;
     next();
+  });
+
+  app.get('/api/me', (_req, res) => {
+    const { id, name, role } = res.locals.actor;
+    res.json({ id, name, role });
   });
 
   app.get('/api/overview', async (_req, res, next) => {
@@ -302,7 +309,7 @@ export function createApiApp({
       const accessBlocks = [];
       if (registry) {
         for (const batchId of batches) {
-          const receipt = await registry.notifyAccess(BigInt(batchId), PURPOSE, ROLE);
+          const receipt = await registry.notifyAccess(BigInt(batchId), PURPOSE, res.locals.actor.role);
           accessBlocks.push(receipt.blockNumber);
         }
       }
@@ -310,7 +317,8 @@ export function createApiApp({
         at: new Date(),
         action: 'investigate_alert',
         purpose: PURPOSE,
-        role: ROLE,
+        role: res.locals.actor.role,
+        actorId: res.locals.actor.id,
         note,
         alertId,
         batches,
@@ -367,13 +375,14 @@ export function createApiApp({
         at: updated.closedAt,
         action: 'close_alert',
         purpose: PURPOSE,
-        role: ROLE,
+        role: res.locals.actor.role,
+        actorId: res.locals.actor.id,
         note,
         alertId,
         batches: [],
         accessBlocks: [],
       });
-      log('info', 'allarme chiuso da auditor', { alert_id: alertId });
+      log('info', 'allarme chiuso', { alert_id: alertId, actor: res.locals.actor.id });
       res.json({
         alert_id: updated.alertId,
         status: updated.status,
@@ -464,7 +473,8 @@ export function createApiApp({
         at: hold.createdAt,
         action: 'create_hold',
         purpose: PURPOSE,
-        role: ROLE,
+        role: res.locals.actor.role,
+        actorId: res.locals.actor.id,
         note,
         alertId,
         holdId: hold.holdId,
@@ -507,7 +517,8 @@ export function createApiApp({
         at: released.releasedAt,
         action: 'release_hold',
         purpose: PURPOSE,
-        role: ROLE,
+        role: res.locals.actor.role,
+        actorId: res.locals.actor.id,
         note,
         alertId: released.alertId,
         holdId,
@@ -531,6 +542,7 @@ export function createApiApp({
           action: c.action,
           purpose: c.purpose,
           role: c.role,
+          actor_id: c.actorId ?? null,
           note: c.note,
           alert_id: c.alertId,
           hold_id: c.holdId ?? null,
@@ -595,7 +607,7 @@ export function createApiApp({
         });
       }
 
-      const receipt = await registry.notifyAccess(BigInt(proof.batchId), PURPOSE, ROLE);
+      const receipt = await registry.notifyAccess(BigInt(proof.batchId), PURPOSE, res.locals.actor.role);
       checks.push({
         label: `Accesso notificato al registro on-chain (blocco ${receipt.blockNumber})`,
         ok: true,
@@ -606,7 +618,8 @@ export function createApiApp({
         at: new Date(),
         action: 'prove_event',
         purpose: PURPOSE,
-        role: ROLE,
+        role: res.locals.actor.role,
+        actorId: res.locals.actor.id,
         gatewayId,
         seq,
         batches: [proof.batchId],

@@ -40,7 +40,7 @@ L'ultima sezione riassume le misure per dominio di controllo ISO/IEC 27001, come
 | **Minimo privilegio sul broker.** ACL per topic: ogni gateway pubblica solo i propri eventi e legge solo le proprie conferme e policy; il backend non può pubblicare eventi. | `backend/infra/mosquitto/acl` | Attuata |
 | **Minimo privilegio sul database.** Il backend usa un utente con `readWrite` solo sul proprio database; `check-db.sh` verifica che l'accesso al database `admin` sia negato. | `backend/infra/mongo/`, `backend/scripts/check-db.sh` | Attuata |
 | **Separazione delle chiavi mTLS.** La chiave privata della CA sta in `infra/pki/` e non viene mai montata in un container; nel broker ci sono solo `ca.crt`, `server.crt` e `server.key`. | `backend/scripts/setup-mtls.sh` | Attuata |
-| **Accesso alla dashboard.** API solo su `127.0.0.1`, token casuale di almeno 32 caratteri confrontato in tempo costante. | `backend/src/api.js`, `backend/src/config.js` | Parziale: token unico condiviso, non nominativo |
+| **Accesso nominativo alla dashboard.** API solo su `127.0.0.1`; token personale casuale da 256 bit per ogni persona autorizzata, con ruolo (auditor, responsabile della biosicurezza, DPO), di cui il backend conserva solo l'impronta SHA-256; revoca immediata. Ogni consultazione registra chi ha agito; on-chain va solo il ruolo. | `backend/src/api-users.js`, `backend/scripts/api-user.js`, `backend/src/api.js` | Attuata; nessuna restrizione delle operazioni per ruolo |
 | **Segreti fuori da Git.** File `.env`, chiavi, certificati e registri sono esclusi da Git; i file segreti hanno permessi `0600`. | `.gitignore` di ogni componente | Attuata |
 
 ### Integrità
@@ -98,7 +98,7 @@ L'ultima sezione riassume le misure per dominio di controllo ISO/IEC 27001, come
 |---|---|
 | Nomina del responsabile della biosicurezza, unico autorizzato a rilasciare e revocare badge e PIN. | Organizzativa |
 | Designazione individuale degli amministratori di sistema e verifica annuale del loro operato (provv. Garante 27/11/2008). | Organizzativa; il registro tecnico degli accessi è attuato |
-| Accesso alla dashboard limitato ad auditor, responsabile della biosicurezza, DPO e, per le esposizioni, medico competente. | Organizzativa; nel prototipo il token è unico |
+| Accesso alla dashboard limitato ad auditor, responsabile della biosicurezza e DPO; il medico competente riceve da chi indaga solo gli eventi utili a ricostruire un'esposizione. Consegna riservata dei token personali e revoca alla cessazione dell'incarico. | Tecnica (utenti nominativi) e organizzativa |
 | Informativa agli addetti prima dell'attivazione del varco (art. 13 GDPR, art. 4 c. 3 Statuto dei lavoratori), integrata nella formazione sul rischio biologico (art. 278 TUSL). | Da attuare |
 | Procedura di gestione degli incidenti: allarmi, indagini motivate, blocchi di conservazione, notifica di violazioni (artt. 33–34 GDPR). | Parziale: gli strumenti esistono, la procedura scritta no |
 | Distribuzione dei PIN all'addetto in modo riservato (consegna di persona, mai via e-mail). | Organizzativa |
@@ -113,7 +113,7 @@ L'analisi del rischio della Lezione 10 valuta l'efficacia dei controlli sui 14 d
 | A.6 Organizzazione della sicurezza | ruoli nel registro (biosicurezza, DPO, auditor, amministratori) | Organizzativa |
 | A.7 Sicurezza delle risorse umane | informativa e formazione | Da attuare |
 | A.8 Gestione degli asset | registro dei gateway (`gateways.json`), elenco degli addetti | Parziale |
-| A.9 Controllo degli accessi | 2FA, blocchi, ACL, minimo privilegio, token della dashboard | Attuata, con token non nominativo |
+| A.9 Controllo degli accessi | 2FA, blocchi, ACL, minimo privilegio, utenti nominativi della dashboard | Attuata |
 | A.10 Crittografia | ECDSA P-256, RFC 6979, Argon2id, HMAC, TLS 1.3, commitment | Attuata; manca la cifratura a riposo |
 | A.11 Sicurezza fisica e ambientale | terminale e gateway nel perimetro del laboratorio | Organizzativa |
 | A.12 Sicurezza delle attività operative | registro degli amministratori, allarmi, controllo delle dipendenze, backup cifrati del backend | Parziale: manca il backup delle chiavi del gateway |

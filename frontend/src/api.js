@@ -21,6 +21,7 @@ async function request(path, { token, method = 'GET', body } = {}) {
 }
 
 export const api = {
+  me: (token) => request('/api/me', { token }),
   overview: (token) => request('/api/overview', { token }),
   events: (token, { gatewayId = '', type = '', limit = 100 } = {}) => {
     const params = new URLSearchParams({ limit: String(limit) });

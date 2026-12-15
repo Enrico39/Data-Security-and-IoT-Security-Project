@@ -2,13 +2,15 @@
 # Avvio rapido dello stack lato PC:
 #   1. Container Docker (Mosquitto + MongoDB + Hyperledger Besu, con mTLS automatico se attivo in .env)
 #   2. Attesa della prontezza di Mosquitto, MongoDB e Besu JSON-RPC
-#   3. Dashboard Auditor React/Vite (http://127.0.0.1:5173, disattivabile con --no-frontend)
-#   4. Backend Node.js in primo piano (Ctrl+C ferma backend e dashboard)
+#   3. Raccolta del registro accessi amministratori ogni 15 minuti (disattivabile con --no-admin-log)
+#   4. Dashboard Auditor React/Vite (http://127.0.0.1:5173, disattivabile con --no-frontend)
+#   5. Backend Node.js in primo piano (Ctrl+C ferma backend, dashboard e raccolta)
 #
 # Uso:
-#   ./start-backend.sh                # Avvia Docker + Dashboard + Backend
-#   ./start-backend.sh --no-frontend  # Avvia solo Docker + Backend
-#   ./start-backend.sh --stop         # Ferma i container Docker (mantiene i dati nei volumi)
+#   ./start-backend.sh                 # Avvia Docker + registro admin + Dashboard + Backend
+#   ./start-backend.sh --no-frontend   # Senza dashboard
+#   ./start-backend.sh --no-admin-log  # Senza raccolta del registro admin
+#   ./start-backend.sh --stop          # Ferma i container Docker (mantiene i dati nei volumi)
 
 set -euo pipefail
 
@@ -18,6 +20,7 @@ FRONTEND_DIR="$ROOT_DIR/frontend"
 ENV_FILE="$BACKEND_DIR/.env"
 
 START_FRONTEND=1
+START_ADMIN_LOG=1
 ACTION="start"
 
 for arg in "$@"; do
@@ -25,11 +28,14 @@ for arg in "$@"; do
     --no-frontend)
       START_FRONTEND=0
       ;;
+    --no-admin-log)
+      START_ADMIN_LOG=0
+      ;;
     --stop)
       ACTION="stop"
       ;;
     -h|--help)
-      sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -130,9 +136,16 @@ wait_tcp "Mosquitto" "$MQTT_PORT"
 wait_tcp "MongoDB" 27018
 wait_besu
 
-# 4. Avvio opzionale della Dashboard Auditor (frontend)
+# 4. Processi in background: raccolta del registro admin e dashboard
+ADMIN_LOG_PID=""
 FRONTEND_PID=""
 cleanup() {
+  if [ -n "$ADMIN_LOG_PID" ] && kill -0 "$ADMIN_LOG_PID" 2>/dev/null; then
+    echo ""
+    echo "==> Chiusura raccolta registro admin..."
+    kill "$ADMIN_LOG_PID" 2>/dev/null || true
+    wait "$ADMIN_LOG_PID" 2>/dev/null || true
+  fi
   if [ -n "$FRONTEND_PID" ] && kill -0 "$FRONTEND_PID" 2>/dev/null; then
     echo ""
     echo "==> Chiusura dashboard frontend..."
@@ -143,9 +156,18 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# Registro degli accessi degli amministratori: processo separato dal backend,
+# perché leggere log ed eventi di Docker equivale a pieni poteri sulla macchina.
+if [ "$START_ADMIN_LOG" -eq 1 ]; then
+  echo "==> Avvio raccolta registro accessi admin ogni 15 minuti (log: /tmp/ac-admin-log.log)..."
+  (cd "$BACKEND_DIR" && exec node --env-file=.env scripts/admin-access-log.js --watch 15 >/tmp/ac-admin-log.log 2>&1) &
+  ADMIN_LOG_PID=$!
+fi
+
+# La dashboard serve se esistono utenti nominativi o il token unico.
 if [ "$START_FRONTEND" -eq 1 ]; then
-  if ! grep -qE '^API_AUDITOR_TOKEN=.+' "$ENV_FILE"; then
-    echo "==> Avviso: API_AUDITOR_TOKEN non impostato in backend/.env, salto avvio dashboard."
+  if [ ! -f "$BACKEND_DIR/infra/api-users.json" ] && ! grep -qE '^API_AUDITOR_TOKEN=.+' "$ENV_FILE"; then
+    echo "==> Avviso: nessun utente della dashboard (npm run api-user) e API_AUDITOR_TOKEN assente, salto avvio dashboard."
   elif [ ! -d "$FRONTEND_DIR/node_modules" ]; then
     echo "==> Avviso: dipendenze frontend mancanti (cd frontend && npm ci --ignore-scripts), salto avvio dashboard."
   else

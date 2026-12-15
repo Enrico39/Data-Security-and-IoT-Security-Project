@@ -158,10 +158,25 @@ cd ~/progetto/frontend
 npm ci --ignore-scripts
 npm run dev
 ```
-Aprire **http://127.0.0.1:5173** nel browser su Windows. Per il login leggere il token con:
+Aprire **http://127.0.0.1:5173** nel browser su Windows. Per il login serve un token:
+
+- **Token personale (consigliato).** Ogni persona ha il proprio token e nel registro delle consultazioni compare chi ha agito. Si crea una volta per persona e viene mostrato solo in quel momento:
+  ```bash
+  cd ~/progetto/backend
+  npm run api-user -- --add m.rossi --name "Mario Rossi" --role AUDITOR
+  ```
+  Ruoli: `AUDITOR`, `BIOSICUREZZA`, `DPO`. Dal primo utente creato, il token unico del `.env` non è più accettato. Elenco e revoca: `npm run api-user -- --list`, `npm run api-user -- --revoke m.rossi`.
+- **Token unico (se non esistono utenti).** Leggerlo con:
+  ```bash
+  grep ^API_AUDITOR_TOKEN ~/progetto/backend/.env
+  ```
+
+### Terminale WSL 3 — Registro degli accessi degli amministratori
 ```bash
-grep ^API_AUDITOR_TOKEN ~/progetto/backend/.env
+cd ~/progetto/backend
+npm run admin-log -- --watch
 ```
+Raccoglie ogni 15 minuti gli accessi amministrativi a MongoDB e ai container. In alternativa, `./start-backend.sh` dalla radice del repository avvia insieme container, raccolta, dashboard e backend.
 
 ---
 
@@ -231,7 +246,7 @@ docker compose -f docker-compose.yml -f docker-compose.mtls.yml up -d --force-re
 
 ## 8. Spegnimento a fine sessione
 
-1. **Ctrl+C** sul gateway sul Pi, su `npm run dev` (frontend) e su `npm start` (backend).
+1. **Ctrl+C** sul gateway sul Pi, su `npm run dev` (frontend), su `npm run admin-log -- --watch` e su `npm start` (backend).
 2. Fermare i container mantenendo i dati nei volumi:
    ```bash
    cd ~/progetto/backend

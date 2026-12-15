@@ -4,7 +4,7 @@ Interfaccia web essenziale per la consultazione degli eventi verificati, dei lot
 
 ## Avvio in sviluppo
 
-1. Assicurarsi che in `backend/.env` sia definito `API_AUDITOR_TOKEN` (almeno 32 caratteri casuali, per esempio `openssl rand -hex 32`) e che il backend sia avviato (`cd backend && npm start`, espone le API solo su `127.0.0.1:3001`).
+1. Assicurarsi di avere un token: personale, creato con `cd backend && npm run api-user -- --add <id> --name "Nome Cognome" --role AUDITOR` (vedi `backend/README.md`), oppure, se non esistono utenti, il token unico `API_AUDITOR_TOKEN` in `backend/.env`. Il backend deve essere avviato (`cd backend && npm start`, espone le API solo su `127.0.0.1:3001`).
 2. Installare e avviare il frontend:
 
 ```bash
@@ -13,7 +13,7 @@ npm ci --ignore-scripts
 npm run dev
 ```
 
-3. Aprire `http://127.0.0.1:5173` e autenticarsi con il valore di `API_AUDITOR_TOKEN`.
+3. Aprire `http://127.0.0.1:5173` e autenticarsi con il proprio token. In alto compaiono nome e ruolo di chi è collegato.
 
 ## Sicurezza
 

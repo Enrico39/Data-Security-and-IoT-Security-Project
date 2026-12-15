@@ -97,7 +97,7 @@ npm run admin-log -- --show 20    # mostra le ultime 20 voci
 
 Il registro sta in `infra/admin-log/access.jsonl`, escluso da Git e con permessi `0600`.
 
-- **Raccolta automatica.** Docker conserva i log di un container finché il container esiste e solo gli eventi recenti, quindi la raccolta va ripetuta spesso. Durante una sessione di lavoro basta lasciare `npm run admin-log -- --watch` aperto in un terminale; su un server si usa cron (`*/15 * * * * cd <percorso>/backend && npm run admin-log`). Due raccolte contemporanee non sono possibili: la seconda salta il giro.
+- **Raccolta automatica.** Docker conserva i log di un container finché il container esiste e solo gli eventi recenti, quindi la raccolta va ripetuta spesso. Durante una sessione di lavoro basta lasciare `npm run admin-log -- --watch` aperto in un terminale, oppure usare `./start-backend.sh` (`start-backend.bat` su Windows) dalla radice del repository, che la avvia in background insieme al backend; su un server si usa cron (`*/15 * * * * cd <percorso>/backend && npm run admin-log`). Due raccolte contemporanee non sono possibili: la seconda salta il giro.
 - **Processo separato dal backend.** Leggere log ed eventi di Docker richiede l'accesso a Docker, che equivale a pieni poteri sulla macchina. Il backend, che riceve dati dalla rete, non lo ha: la raccolta è un processo a parte, avviato dall'amministratore.
 - **Conservazione.** Ogni raccolta cancella le voci più vecchie di `ADMIN_LOG_RETENTION_DAYS` giorni (predefinito 365, come il resto dei dati; lo script rifiuta valori sotto i 183 giorni, i sei mesi minimi del provvedimento). Del tratto cancellato si conservano numero e hash dell'ultima voce (`state.json`): la verifica controlla che il registro riparta esattamente da lì, quindi anche la cancellazione indebita delle prime voci viene rilevata.
 - **Raccolta solo su catena integra.** Prima di aggiungere voci la raccolta verifica la catena; se è alterata si ferma, invece di allungare un registro manomesso.
@@ -109,7 +109,7 @@ Limiti, da tenere presenti:
 
 ## Backup cifrati e ripristino
 
-L'art. 32, lett. c, del GDPR chiede di poter ripristinare tempestivamente i dati dopo un incidente. `scripts/backup.js` salva in un unico file cifrato tutte le collezioni del database dell'applicazione e i segreti del backend (`.env`, chiave della CA, policy, chiave e configurazione del nodo Besu). Gli hash delle password del broker (`infra/mosquitto/passwd`) non sono inclusi: appartengono all'utente del container e si rigenerano dalle password del `.env` con il comando di [Prima configurazione](#prima-configurazione). Un file segreto non leggibile viene escluso con un avviso, senza bloccare il backup.
+L'art. 32, lett. c, del GDPR chiede di poter ripristinare tempestivamente i dati dopo un incidente. `scripts/backup.js` salva in un unico file cifrato tutte le collezioni del database dell'applicazione e i segreti del backend (`.env`, chiave della CA, policy, utenti della dashboard, chiave e configurazione del nodo Besu). Gli hash delle password del broker (`infra/mosquitto/passwd`) non sono inclusi: appartengono all'utente del container e si rigenerano dalle password del `.env` con il comando di [Prima configurazione](#prima-configurazione). Un file segreto non leggibile viene escluso con un avviso, senza bloccare il backup.
 
 **Cifratura.** Ogni backup è cifrato per una chiave pubblica di backup, con soli algoritmi approvati dal NIST: ECDH su P-256 con una chiave effimera nuova per ogni backup (SP 800-56A), derivazione con HKDF-SHA256 (SP 800-56C) e AES-256-GCM (SP 800-38D), che cifra e autentica. Il server conserva solo la chiave pubblica: può creare backup ma non leggerli. La chiave privata serve solo per ripristinare e va custodita fuori dal server, per esempio dal DPO su un supporto rimovibile. Chi ruba un backup, o il server, non ottiene né i dati né i segreti.
 
@@ -130,16 +130,31 @@ Limiti: i dati della catena Besu (`infra/besu/work/`) non sono nel backup, perch
 
 ## API della dashboard dell'auditor
 
-Si attiva quando in `.env` è presente `API_AUDITOR_TOKEN`: un segreto casuale di almeno 32 caratteri, da generare con `openssl rand -hex 32`. L'API ascolta solo su `127.0.0.1` (porta `API_PORT`, predefinita 3001) e ogni richiesta, tranne `/api/health`, deve presentare il token.
+L'API ascolta solo su `127.0.0.1` (porta `API_PORT`, predefinita 3001) e ogni richiesta, tranne `/api/health`, deve presentare un token.
+
+**Utenti nominativi.** Ogni persona autorizzata ha un token personale e un ruolo: `AUDITOR`, `BIOSICUREZZA` (responsabile della biosicurezza) o `DPO`. Il medico competente non accede alla dashboard: riceve da chi indaga solo gli eventi utili a ricostruire un'esposizione.
+
+```bash
+npm run api-user -- --add m.rossi --name "Mario Rossi" --role AUDITOR   # stampa il token una sola volta
+npm run api-user -- --list                                               # elenco, senza token
+npm run api-user -- --revoke m.rossi                                     # revoca immediata
+```
+
+- Il token è casuale a 256 bit. Il backend conserva solo la sua impronta SHA-256, in `infra/api-users.json` (escluso da Git, permessi `0600`): chi legge il file non ottiene token utilizzabili. Il token va consegnato alla persona in modo riservato, mai via e-mail.
+- Aggiunte e revoche valgono subito, senza riavviare il backend. Un utente revocato resta nell'elenco, così le sue consultazioni passate restano attribuibili. Per cambiare token a una persona si revoca l'utente e se ne crea uno nuovo con un altro identificativo.
+- Se il file degli utenti non è valido, l'API rifiuta tutti invece di accettare un elenco sbagliato.
+- La dashboard mostra in alto nome e ruolo di chi è collegato.
+
+**Token unico (compatibilità).** Finché non si crea il primo utente, vale il token unico `API_AUDITOR_TOKEN` del `.env` (almeno 32 caratteri casuali, `openssl rand -hex 32`), con ruolo `AUDITOR`. Dal primo utente in poi il token unico non è più accettato.
 
 Le regole seguono il registro dei trattamenti (`docs/compliance/`):
 
 - **Minimizzazione.** Elenchi di eventi e allarmi mostrano solo uno pseudonimo abbreviato (primi 8 e ultimi 4 caratteri): basta per vedere che più eventi riguardano lo stesso badge, non per ricondurli a una persona. Il nonce dei lotti non esce mai dal database.
 - **Indagine motivata.** Lo pseudonimo completo e il dettaglio degli eventi di un allarme si ottengono solo con `POST /api/alerts/:id/investigate`, indicando una motivazione (da 10 a 500 caratteri). Prima di rispondere, il backend notifica la consultazione sul contratto (`notifyAccess`) per ogni lotto coinvolto: se la notifica fallisce, i dati non vengono restituiti.
 - **Chiusura motivata.** Un allarme si chiude una sola volta, con una motivazione che resta salvata nell'allarme.
-- **Registro delle consultazioni.** Indagini, verifiche di prova e chiusure vengono annotate nella collezione `consultations` con istante, finalità, ruolo, motivazione, lotti e blocchi della notifica. Si consulta con `GET /api/consultations` e nella scheda "Consultazioni" della dashboard, e si cancella con lo stesso periodo di conservazione degli eventi. La motivazione resta fuori dalla catena, perché è testo libero.
+- **Registro delle consultazioni.** Indagini, verifiche di prova, chiusure e blocchi di conservazione vengono annotati nella collezione `consultations` con istante, chi ha agito, finalità, ruolo, motivazione, lotti e blocchi della notifica. Sulla catena va solo il ruolo, mai l'identità della persona. Si consulta con `GET /api/consultations` e nella scheda "Consultazioni" della dashboard, e si cancella con lo stesso periodo di conservazione degli eventi. La motivazione resta fuori dalla catena, perché è testo libero.
 
-Il token è unico e condiviso: l'API registra il ruolo (`AUDITOR`), non la persona. In un sistema reale ogni auditor avrebbe credenziali proprie.
+Limite: l'API distingue le persone ma non limita le operazioni per ruolo (tutti i ruoli possono indagare, chiudere e conservare). Restrizioni per ruolo sono un'evoluzione possibile.
 
 ## Ancoraggio dei lotti
 

@@ -56,6 +56,8 @@ const SECRET_PATHS = [
   '.env',
   'infra/pki/ca.key',
   'infra/policy',
+  // Impronte dei token personali della dashboard (mai i token).
+  'infra/api-users.json',
   // Configurazione del nodo Besu, per ricostruirlo con la stessa identità.
   // I dati della catena (infra/besu/work/) non sono inclusi.
   'infra/besu/node.key',

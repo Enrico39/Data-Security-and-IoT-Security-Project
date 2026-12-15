@@ -3,17 +3,20 @@
 Avvio rapido dello stack lato PC su Windows (PowerShell / CMD nativo, senza WSL):
   1. Container Docker (Mosquitto + MongoDB + Hyperledger Besu, con mTLS automatico se attivo in .env)
   2. Attesa della prontezza di Mosquitto, MongoDB e Besu JSON-RPC
-  3. Dashboard Auditor React/Vite (http://127.0.0.1:5173, disattivabile con -NoFrontend)
-  4. Backend Node.js in primo piano (Ctrl+C ferma backend e dashboard)
+  3. Raccolta del registro accessi amministratori ogni 15 minuti (disattivabile con -NoAdminLog)
+  4. Dashboard Auditor React/Vite (http://127.0.0.1:5173, disattivabile con -NoFrontend)
+  5. Backend Node.js in primo piano (Ctrl+C ferma backend, dashboard e raccolta)
 
 .EXAMPLE
-  .\start-backend.bat                # Avvia Docker + Dashboard + Backend (consigliato, bypassa ExecutionPolicy)
-  .\start-backend.bat -NoFrontend    # Avvia solo Docker + Backend
+  .\start-backend.bat                # Avvia Docker + registro admin + Dashboard + Backend (consigliato, bypassa ExecutionPolicy)
+  .\start-backend.bat -NoFrontend    # Senza dashboard
+  .\start-backend.bat -NoAdminLog    # Senza raccolta del registro admin
   .\start-backend.bat -Stop          # Ferma i container Docker (mantiene i dati nei volumi)
 #>
 
 param(
     [switch]$NoFrontend,
+    [switch]$NoAdminLog,
     [switch]$Stop,
     [switch]$Help
 )
@@ -22,8 +25,9 @@ $ErrorActionPreference = "Stop"
 
 if ($Help) {
     Write-Host "Uso:"
-    Write-Host "  .\start-backend.bat                # Avvia Docker + Dashboard + Backend"
-    Write-Host "  .\start-backend.bat -NoFrontend    # Avvia solo Docker + Backend"
+    Write-Host "  .\start-backend.bat                # Avvia Docker + registro admin + Dashboard + Backend"
+    Write-Host "  .\start-backend.bat -NoFrontend    # Senza dashboard"
+    Write-Host "  .\start-backend.bat -NoAdminLog    # Senza raccolta del registro admin"
     Write-Host "  .\start-backend.bat -Stop          # Ferma i container Docker (mantiene i dati nei volumi)"
     exit 0
 }
@@ -142,13 +146,31 @@ Wait-TcpPort -Name "Mosquitto" -Port $MqttPort
 Wait-TcpPort -Name "MongoDB" -Port 27018
 Wait-Besu
 
-# 4. Avvio opzionale della Dashboard Auditor (frontend)
+# 4. Processi in background: raccolta del registro admin e dashboard
+# Il registro degli accessi degli amministratori e' un processo separato dal
+# backend, perche' leggere log ed eventi di Docker equivale a pieni poteri.
+$AdminLogProc = $null
+if (-not $NoAdminLog) {
+    $AdminOut = Join-Path $env:TEMP "ac-admin-log.log"
+    $AdminErr = Join-Path $env:TEMP "ac-admin-log.err.log"
+    Write-Host "==> Avvio raccolta registro accessi admin ogni 15 minuti (log: $AdminOut)..."
+    $AdminLogProc = Start-Process -FilePath "node" `
+        -ArgumentList "--env-file=.env", "scripts/admin-access-log.js", "--watch", "15" `
+        -WorkingDirectory $BackendDir `
+        -RedirectStandardOutput $AdminOut `
+        -RedirectStandardError $AdminErr `
+        -WindowStyle Hidden `
+        -PassThru
+}
+
+# La dashboard serve se esistono utenti nominativi o il token unico.
 $FrontendProc = $null
 $HasAuditorToken = [bool](Select-String -Path $EnvFile -Pattern '^API_AUDITOR_TOKEN=.+' -Quiet)
+$HasUsers = Test-Path (Join-Path $BackendDir "infra\api-users.json")
 
 if (-not $NoFrontend) {
-    if (-not $HasAuditorToken) {
-        Write-Host "==> Avviso: API_AUDITOR_TOKEN non impostato in backend\.env, salto avvio dashboard."
+    if (-not $HasAuditorToken -and -not $HasUsers) {
+        Write-Host "==> Avviso: nessun utente della dashboard (npm run api-user) e API_AUDITOR_TOKEN assente, salto avvio dashboard."
     } elseif (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
         Write-Host "==> Avviso: dipendenze frontend mancanti (cd frontend; npm ci --ignore-scripts), salto avvio dashboard."
     } else {
@@ -174,6 +196,11 @@ try {
     npm start
 } finally {
     Pop-Location
+    if ($null -ne $AdminLogProc -and -not $AdminLogProc.HasExited) {
+        Write-Host ""
+        Write-Host "==> Chiusura raccolta registro admin..."
+        & taskkill /PID $AdminLogProc.Id /T /F *> $null
+    }
     if ($null -ne $FrontendProc -and -not $FrontendProc.HasExited) {
         Write-Host ""
         Write-Host "==> Chiusura dashboard frontend..."

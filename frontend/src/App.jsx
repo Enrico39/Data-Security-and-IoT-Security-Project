@@ -78,6 +78,8 @@ export default function App() {
   const [tokenInput, setTokenInput] = useState('');
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+  // Utente collegato (token personale): nome e ruolo mostrati in alto.
+  const [me, setMe] = useState(null);
 
   const [tab, setTab] = useState('events');
   const [overview, setOverview] = useState(null);
@@ -116,6 +118,7 @@ export default function App() {
   const logout = useCallback((msg = '') => {
     sessionStorage.removeItem(SESSION_KEY);
     setToken('');
+    setMe(null);
     setOverview(null);
     setEvents([]);
     setBatches([]);
@@ -128,7 +131,8 @@ export default function App() {
   const refreshAll = useCallback(async () => {
     if (!token) return;
     try {
-      const [ov, ev, ba, al, co, ho] = await Promise.all([
+      const [who, ov, ev, ba, al, co, ho] = await Promise.all([
+        api.me(token),
         api.overview(token),
         api.events(token, { gatewayId: gatewayFilter, type: typeFilter, limit: 100 }),
         api.batches(token, { onlyWithEvents, limit: 100 }),
@@ -136,6 +140,7 @@ export default function App() {
         api.consultations(token, { limit: 100 }),
         api.holds(token, { status: 'all' }),
       ]);
+      setMe(who);
       setOverview(ov);
       setEvents(ev.items || []);
       setBatches(ba.items || []);
@@ -170,7 +175,7 @@ export default function App() {
     setAuthLoading(true);
     setAuthError('');
     try {
-      await api.overview(candidate);
+      await api.me(candidate);
       sessionStorage.setItem(SESSION_KEY, candidate);
       setToken(candidate);
       setTokenInput('');
@@ -274,16 +279,17 @@ export default function App() {
           <p className="eyebrow">Controllo Accessi 2FA · Audit &amp; Besu</p>
           <h1 id="login-title">Console Auditor</h1>
           <p className="muted">
-            Inserisci il token <code>API_AUDITOR_TOKEN</code> configurato nel backend locale per
-            consultare eventi verificati, lotti ancorati su Besu e allarmi.
+            Inserisci il tuo token personale (<code>npm run api-user</code>) per consultare eventi
+            verificati, lotti ancorati su Besu e allarmi. Se non esistono utenti, vale il token unico
+            <code> API_AUDITOR_TOKEN</code> del backend.
           </p>
           <form onSubmit={handleLogin} className="login-form">
-            <label htmlFor="auditor-token">Token auditor</label>
+            <label htmlFor="auditor-token">Token personale</label>
             <input
               id="auditor-token"
               type="password"
               autoComplete="current-password"
-              placeholder="Token Bearer (min. 16 caratteri)"
+              placeholder="Token personale (64 caratteri)"
               value={tokenInput}
               onChange={(e) => setTokenInput(e.target.value)}
               required
@@ -314,6 +320,11 @@ export default function App() {
           <h1>Console Auditor</h1>
         </div>
         <div className="topbar-actions">
+          {me && (
+            <span className="status-pill" title={`Identificativo: ${me.id}`}>
+              {me.name ? `${me.name} · ${me.role}` : me.role}
+            </span>
+          )}
           <span className={overview?.anchor?.enabled ? 'status-pill status-ok' : 'status-pill status-warn'}>
             {overview?.anchor?.enabled
               ? `Besu attivo · finestra ${overview.anchor.window_seconds}s`
@@ -694,6 +705,7 @@ export default function App() {
                   <th scope="col">Istante</th>
                   <th scope="col">Azione</th>
                   <th scope="col">Oggetto</th>
+                  <th scope="col">Chi</th>
                   <th scope="col">Finalità / ruolo</th>
                   <th scope="col">Motivazione</th>
                   <th scope="col">Lotti</th>
@@ -703,7 +715,7 @@ export default function App() {
               <tbody>
                 {consultations.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="empty-cell">
+                    <td colSpan={8} className="empty-cell">
                       Nessuna consultazione registrata.
                     </td>
                   </tr>
@@ -719,6 +731,7 @@ export default function App() {
                             ? `blocco ${shortHex(c.hold_id, 8, 4)}`
                             : `${c.gateway_id} #${c.seq}`}
                       </td>
+                      <td className="mono">{c.actor_id || '—'}</td>
                       <td className="mono">
                         {c.purpose} / {c.role}
                       </td>

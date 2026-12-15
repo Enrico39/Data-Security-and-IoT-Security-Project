@@ -7,6 +7,7 @@
  * per non avviare per errore un servizio configurato male.
  */
 
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /** Variabili obbligatorie. */
@@ -96,21 +97,27 @@ export function loadConfig(env) {
   };
   if (pinAlert.threshold < 2) throw new Error('ALERT_PIN_FAILURES deve essere almeno 2');
 
-  // API HTTP Express per la dashboard dell'auditor: si attiva solo se in .env
-  // è presente API_AUDITOR_TOKEN e ascolta solo su localhost. Il token è un
-  // segreto casuale (non una password scelta da una persona): almeno 32
-  // caratteri, cioè 128 bit se generato con `openssl rand -hex 32`.
+  // API HTTP Express per la dashboard dell'auditor: ascolta solo su localhost
+  // e si attiva se esiste il file degli utenti nominativi (npm run api-user)
+  // oppure, in sua assenza, se in .env è presente il token unico
+  // API_AUDITOR_TOKEN. Il token unico è un segreto casuale (non una password
+  // scelta da una persona): almeno 32 caratteri, cioè 128 bit se generato
+  // con `openssl rand -hex 32`.
+  const usersFile = env.API_USERS_FILE
+    || fileURLToPath(new URL('../infra/api-users.json', import.meta.url));
+  const hasToken = env.API_AUDITOR_TOKEN !== undefined && env.API_AUDITOR_TOKEN !== '';
+  if (hasToken && env.API_AUDITOR_TOKEN.length < 32) {
+    throw new Error('API_AUDITOR_TOKEN deve contenere almeno 32 caratteri: generarlo con openssl rand -hex 32');
+  }
   let api = null;
-  if (env.API_AUDITOR_TOKEN !== undefined && env.API_AUDITOR_TOKEN !== '') {
-    if (env.API_AUDITOR_TOKEN.length < 32) {
-      throw new Error('API_AUDITOR_TOKEN deve contenere almeno 32 caratteri: generarlo con openssl rand -hex 32');
-    }
+  if (hasToken || existsSync(usersFile)) {
     const port = positiveInteger(env, 'API_PORT', 3001);
     if (port > 65535) throw new Error('API_PORT deve essere compreso fra 1 e 65535');
     api = {
       host: '127.0.0.1',
       port,
-      auditorToken: env.API_AUDITOR_TOKEN,
+      auditorToken: hasToken ? env.API_AUDITOR_TOKEN : null,
+      usersFile,
     };
   }
 
