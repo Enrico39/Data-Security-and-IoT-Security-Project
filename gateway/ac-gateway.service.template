@@ -1,0 +1,18 @@
+[Unit]
+Description=Access Control 2FA Gateway (Raspberry Pi Zero W)
+# Parte anche completamente offline (non attende network-online.target)
+After=network.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__GATEWAY_DIR__
+Environment=PYTHONUNBUFFERED=1
+ExecStart=__GATEWAY_DIR__/.venv/bin/python __GATEWAY_DIR__/main.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

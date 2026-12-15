@@ -64,6 +64,16 @@ chmod 600 .env
 .venv/bin/python main.py
 ```
 
+### Avvio automatico al boot (`systemd`, anche offline)
+
+Per far partire il gateway automaticamente all'accensione del Raspberry Pi (senza dover aprire SSH):
+
+```bash
+bash install_service.sh
+```
+
+Log in tempo reale: `journalctl -u ac-gateway.service -f` · Rimozione: `bash install_service.sh --uninstall`.
+
 ## Test automatici (senza hardware)
 
 ```bash
