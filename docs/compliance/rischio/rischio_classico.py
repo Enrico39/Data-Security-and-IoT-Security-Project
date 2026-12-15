@@ -1,4 +1,4 @@
-"""Analisi del rischio classica secondo la Lezione 10 del corso di Sicurezza dei Dati.
+"""Analisi del rischio con il metodo classico (rischio inerente ridotto dal livello di controllo).
 
 Per ogni trattamento del registro:
 
@@ -32,8 +32,8 @@ from pathlib import Path
 
 QUI = Path(__file__).resolve().parent
 
-#: Scala qualitativa a 8 livelli della Lezione 10: (limite superiore, livello, fascia).
-#: La tabella della lezione ha intervalli contigui (0-2, 2-4, ...): qui sono
+#: Scala qualitativa a 8 livelli: (limite superiore, livello, fascia).
+#: La scala ha intervalli contigui (0-2, 2-4, ...): qui sono
 #: chiusi a destra, quindi un valore di confine appartiene al livello inferiore
 #: (4 è "Molto-Basso", 16 è "Molto-Alto") e lo 0 è "Trascurabile".
 SCALA_8 = [
@@ -178,7 +178,7 @@ def tabella_markdown(dati: dict) -> str:
 
 def main() -> None:
     """Legge gli ingressi, stampa i risultati e, con --scrivi, li salva in Markdown."""
-    parser = argparse.ArgumentParser(description="Analisi del rischio classica (Lezione 10).")
+    parser = argparse.ArgumentParser(description="Analisi del rischio con il metodo classico.")
     parser.add_argument("--input", default=QUI / "classico-input.json", type=Path)
     parser.add_argument("--scrivi", action="store_true", help="scrive risultati-classico.md")
     args = parser.parse_args()

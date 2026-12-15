@@ -62,7 +62,7 @@ La tabella "Modello di Minaccia, Limiti Dichiarati e Mitigazioni" della presenta
 
 ## 5. Uso nell'analisi del rischio
 
-L'[analisi del rischio](rischio/README.md) usa questo elenco nel **metodo fuzzy**: ogni minaccia diventa una riga di `rischio/fuzzy-input.json`, con le metriche di sfruttabilità di CVSS v3.1 per la fattibilità e con gravità e controllabilità per l'impatto. Il **metodo classico** invece, come nella Lezione 10, valuta i trattamenti T1, T2 e T3 del registro.
+L'[analisi del rischio](rischio/README.md) usa questo elenco nel **metodo fuzzy**: ogni minaccia diventa una riga di `rischio/fuzzy-input.json`, con le metriche di sfruttabilità di CVSS v3.1 per la fattibilità e con gravità e controllabilità per l'impatto. Il **metodo classico** invece valuta i trattamenti T1, T2 e T3 del registro.
 
 I valori sono scelti e motivati nei file di ingresso, e il calcolo è fatto dagli script, non a mano. I file descrivono il sistema **prima e dopo** le misure del piano di trattamento della [DPIA](05-dpia.md); la colonna "Misure attuali" di questo documento corrisponde al "dopo".
 
@@ -70,9 +70,8 @@ I valori sono scelti e motivati nei file di ingresso, e il calcolo è fatto dagl
 
 ## Fonti
 
-- Microsoft, *The STRIDE Threat Model*; lezioni del corso di IoT Security sulla modellazione delle minacce.
+- Microsoft, *The STRIDE Threat Model*.
 - D.Lgs. 9 aprile 2008, n. 81 (TUSL), artt. 275, 277, 280 e Allegato XLVII.
 - Organizzazione mondiale della sanità, *Laboratory biosafety manual*, 4ª edizione, 2020, sezione 8.
 - NIST FIPS 201-3; NIST SP 800-73-4.
 - Garcia et al., *Dismantling MIFARE Classic*, ESORICS 2008 (debolezza di Crypto1).
-- Lezione 10 del corso di Sicurezza dei Dati, sezione sul risk assessment.

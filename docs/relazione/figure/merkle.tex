@@ -1,0 +1,34 @@
+% Albero di Merkle di un lotto, commitment e prova di inclusione dell'evento e3.
+% Incluso da capitoli/06-blockchain.tex con \input{figure/merkle}.
+\begin{tikzpicture}[
+  font=\small,
+  h/.style={draw, rounded corners=2pt, minimum width=12mm, minimum height=7mm, inner sep=2pt, fill=white},
+  prova/.style={h, fill=gray!25, very thick},
+  cammino/.style={h, dashed},
+  ev/.style={font=\scriptsize, align=center},
+  freccia/.style={-{Stealth[length=2mm]}},
+  level distance=13mm
+]
+  \node[cammino] (r) at (0,0) {radice};
+  \node[prova] (n1) at (-3,-1.3) {$n_{12}$};
+  \node[cammino] (n2) at (3,-1.3) {$n_{34}$};
+  \node[h] (f1) at (-4.5,-2.6) {$f_1$};
+  \node[h] (f2) at (-1.5,-2.6) {$f_2$};
+  \node[cammino] (f3) at (1.5,-2.6) {$f_3$};
+  \node[prova] (f4) at (4.5,-2.6) {$f_4$};
+  \foreach \i/\x in {1/-4.5, 2/-1.5, 3/1.5, 4/4.5} {
+    \node[ev] (e\i) at (\x,-3.6) {evento $e_\i$};
+    \draw[freccia] (e\i) -- (f\i);
+  }
+  \draw[freccia] (f1) -- (n1); \draw[freccia] (f2) -- (n1);
+  \draw[freccia] (f3) -- (n2); \draw[freccia] (f4) -- (n2);
+  \draw[freccia] (n1) -- (r);  \draw[freccia] (n2) -- (r);
+  \node[h, right=18mm of r, align=center] (c) {commitment $c$\\{\scriptsize nonce, radice, $n$, finestra}};
+  \draw[freccia] (r) -- (c);
+  \node[h, above=7mm of c, align=center, fill=gray!10] (cat) {sul contratto\\{\scriptsize solo $c$ e indice della finestra}};
+  \draw[freccia] (c) -- (cat);
+  % Legenda
+  \node[font=\scriptsize, align=left, anchor=north west] at (-5.2,0.6) {%
+    $f_i = \mathrm{SHA\text{-}256}(\mathtt{0x00}\parallel e_i)$\\
+    $n_{ij} = \mathrm{SHA\text{-}256}(\mathtt{0x01}\parallel f_i \parallel f_j)$};
+\end{tikzpicture}

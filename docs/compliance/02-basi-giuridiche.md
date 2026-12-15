@@ -49,7 +49,7 @@ Il titolare adotta una scelta **più restrittiva** di quanto il comma 3 consenti
 
 ## 4. Valutazione del legittimo interesse per il registro degli accessi (LIA)
 
-La valutazione riguarda il solo trattamento T2. Segue il test in tre fasi cumulative della Lezione 10 e delle Linee guida EDPB 1/2024 sul legittimo interesse, adottate in versione definitiva il 10 novembre 2026. Le fasi vanno superate tutte, e prima dell'inizio del trattamento.
+La valutazione riguarda il solo trattamento T2. Segue il test in tre fasi cumulative delle Linee guida EDPB 1/2024 sul legittimo interesse, adottate in versione definitiva il 10 novembre 2026. Le fasi vanno superate tutte, e prima dell'inizio del trattamento.
 
 ### Fase 1 — Esiste un interesse legittimo?
 
@@ -147,4 +147,3 @@ La [DPIA](05-dpia.md) usa i risultati dell'analisi del rischio e tiene distinti 
 - EDPB, *Guidelines 1/2024 on processing of personal data based on Article 6(1)(f) GDPR*, versione 2.0: [testo](https://www.edpb.europa.eu/system/files/2026-11/edpb_guidelines_202401_legitimateinterest_v2_en.pdf).
 - Garante per la protezione dei dati personali, provvedimento n. 467 dell'11 ottobre 2018, *Elenco delle tipologie di trattamenti soggetti al requisito di una valutazione d'impatto*: [testo](https://garanteprivacy.it/garante/doc.jsp?ID=9058979).
 - Organizzazione mondiale della sanità, *Laboratory biosafety manual*, 4ª edizione, 2020, sezione 8 "Laboratory biosecurity" (riferimento tecnico): [pagina](https://www.who.int/publications/I/item/9789240011311).
-- Lezione 10 del corso di Sicurezza dei Dati, sezioni sulle basi giuridiche, sulla LIA e sulla DPIA.

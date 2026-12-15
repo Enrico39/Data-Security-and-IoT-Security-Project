@@ -6,9 +6,27 @@ La dashboard è un'applicazione React che usa un'API HTTP del backend. Serve all
 \section{Utenti nominativi}
 
 Ogni persona autorizzata ha un \textbf{token personale} e un ruolo (\file{AUDITOR}, \file{BIOSICUREZZA} o \file{DPO}). L'amministratore di sistema crea e revoca gli utenti con un comando (\file{npm run api-user}), su richiesta scritta del DPO.
+
+Le scelte sui token sono riassunte nella tabella~\ref{tab:token}.
+
+\begin{table}[ht]
+\centering
+\begin{tabularx}{\textwidth}{@{}LLL@{}}
+\toprule
+Scelta & Alternativa & Perché \\
+\midrule
+Token opaco: valore casuale di 256 bit, mostrato una sola volta & Token firmato con i dati dell'utente (JWT~\cite{rfc7519}) & Un JWT resta valido fino alla scadenza anche dopo una revoca; il token opaco vale solo finché è nell'elenco, quindi la revoca è immediata \\
+Sul server solo l'impronta SHA-256 & Token in chiaro o cifrato & Chi legge il file non ottiene token utilizzabili; un token cifrato si decifra con una chiave che starebbe sullo stesso server \\
+Impronta con una funzione di hash veloce & Funzione lenta, come Argon2id & Con 256 bit casuali la ricerca esaustiva è impraticabile comunque; le funzioni lente servono per i segreti scelti da persone \\
+Confronto in tempo costante con tutti gli utenti & Ricerca che si ferma alla prima corrispondenza & I tempi di risposta non rivelano se e quale utente corrisponde \\
+Stessa risposta per token inventato o revocato & Messaggi diversi & La risposta non dice se un token è esistito \\
+\bottomrule
+\end{tabularx}
+\caption{Scelte sui token della dashboard.}
+\label{tab:token}
+\end{table}
+
 \begin{itemize}
-  \item Il token è un valore casuale di 256 bit, mostrato una sola volta alla creazione. Il backend ne conserva solo l'impronta SHA-256, in un file escluso da Git e con permessi \file{0600}: chi legge il file non ottiene token utilizzabili. Per un segreto casuale ad alta entropia basta un hash veloce; le funzioni lente come Argon2id servono per le password scelte da persone.
-  \item Il confronto avviene in tempo costante e su tutti gli utenti, senza fermarsi al primo.
   \item Una revoca vale subito, senza riavviare il backend. L'utente revocato resta nell'elenco, così le sue consultazioni passate restano attribuibili.
   \item Se il file degli utenti non è valido, l'API rifiuta tutti invece di accettare un elenco sbagliato.
   \item Ogni creazione e revoca è anche registrata nel registro degli amministratori (sezione~\ref{sec:adminlog}), con l'account di sistema che l'ha eseguita: un amministratore non può crearsi in silenzio un utente con un nome inventato.
@@ -23,6 +41,36 @@ Con un token condiviso, l'attribuzione di una consultazione a una persona sarebb
   \item \textbf{Indagine motivata.} Lo pseudonimo completo e il dettaglio degli eventi di un allarme si ottengono solo aprendo un'indagine, con una motivazione da 10 a 500 caratteri. Prima di rispondere, il backend notifica la consultazione sul contratto per ogni lotto coinvolto.
   \item \textbf{Chiusura e blocchi.} Un allarme si chiude una sola volta, con motivazione. I blocchi di conservazione (sezione~\ref{sec:conservazione}) si creano e si revocano con motivazione.
   \item \textbf{Registro delle consultazioni.} Indagini, verifiche delle prove, chiusure, blocchi ed estrazioni per il diritto di accesso sono annotati con istante, persona, ruolo, finalità, motivazione, lotti e blocchi Besu della notifica. Il registro si consulta dalla dashboard e si cancella con lo stesso periodo degli eventi.
+\end{itemize}
+
+\section{Regole di accesso}
+
+Le decisioni di accesso del sistema si possono descrivere con il modello di XACML~\cite{xacml}: ogni regola confronta attributi del soggetto, della risorsa, dell'azione e dell'ambiente e produce \emph{Permit} o \emph{Deny}. Il punto che applica le decisioni è il backend per la dashboard e il gateway per la porta. In entrambi i casi vale il rifiuto predefinito: se nessuna regola consente l'operazione, la risposta è \emph{Deny}. Quando la decisione non si può prendere (in XACML, \emph{Indeterminate}), per esempio perché manca un'informazione, il sistema nega: è un comportamento \emph{fail-closed}.
+
+\begin{table}[ht]
+\centering
+\begin{tabularx}{\textwidth}{@{}lLLLl@{}}
+\toprule
+ & Soggetto & Azione e risorsa & Condizione & Effetto \\
+\midrule
+D1 & Utente attivo & Lettura di eventi, lotti, allarmi, blocchi e consultazioni & --- & Permit \\
+D2 & Utente attivo & Indagine su un allarme & Motivazione di 10--500 caratteri e notifica sulla catena riuscita & Permit \\
+D3 & Utente attivo & Verifica della prova di un evento & Notifica sulla catena riuscita & Permit \\
+D4 & Utente attivo & Chiusura di un allarme, creazione e revoca di un blocco & Motivazione di 10--500 caratteri & Permit \\
+D5 & Ruolo DPO & Estrazione per il diritto di accesso & Motivazione, finalità \file{DIRITTO_ACCESSO} ammessa e notifica riuscita & Permit \\
+D6 & Altro ruolo & Estrazione per il diritto di accesso & --- & Deny \\
+V1 & Badge attivo nella policy, PIN corretto & Apertura della porta & Regola per il ruolo e il terminale, ora nel turno & Permit \\
+\bottomrule
+\end{tabularx}
+\caption{Regole di accesso della dashboard (D) e del varco (V, capitolo~\ref{cap:terminale}). Ogni richiesta non coperta da una regola è negata.}
+\label{tab:regole}
+\end{table}
+
+I casi \emph{Indeterminate} sono tutti trattati come rifiuto:
+\begin{itemize}
+  \item file degli utenti della dashboard illeggibile o non valido: nessuno entra;
+  \item notifica sulla catena non riuscita, o finalità non ammessa sul contratto: i dati non vengono restituiti;
+  \item policy del gateway scaduta: nessun badge apre la porta finché non arriva una policy valida.
 \end{itemize}
 
 \section{Diritto di accesso dell'interessato}

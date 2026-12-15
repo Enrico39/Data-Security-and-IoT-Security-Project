@@ -30,7 +30,7 @@ Le misure dell'art.~32 sono descritte per le quattro lettere dell'articolo (pseu
 
 \section{Analisi del rischio}
 
-L'analisi usa i due metodi del corso. I valori di ingresso sono giudizi motivati scritti in file JSON; i risultati sono calcolati da script Python, così chiunque può ripetere il calcolo o cambiare un giudizio e vederne l'effetto. Ogni metodo è applicato due volte: \textbf{prima} e \textbf{dopo} il piano di trattamento del rischio della DPIA.
+L'analisi usa due metodi complementari: uno classico, applicato ai trattamenti, e uno basato sulla logica fuzzy, applicato alle singole minacce. I valori di ingresso sono giudizi motivati scritti in file JSON; i risultati sono calcolati da script Python, così chiunque può ripetere il calcolo o cambiare un giudizio e vederne l'effetto. Ogni metodo è applicato due volte: \textbf{prima} e \textbf{dopo} il piano di trattamento del rischio della DPIA.
 
 \paragraph{Metodo classico.} È applicato per trattamento: rischio inerente pari a impatto per probabilità, livello di controllo come media a peso uniforme dei 14 domini ISO/IEC 27001 (uno non applicabile) o dei 4 controlli per il cartaceo, rischio residuo pari al rischio inerente per uno meno il livello di controllo, ricondotto alla scala a 8 livelli.
 
@@ -49,7 +49,21 @@ T3 & 6 (Basso) & 0,250 & 4,50 (Basso) & 2,25 (Molto-Basso) \\
 \label{tab:classico}
 \end{table}
 
-\paragraph{Metodo fuzzy.} È applicato per minaccia. La fattibilità usa la formula della sfruttabilità di CVSS v3.1~\cite{cvss31}, l'impatto è la media di gravità e controllabilità; l'inferenza è di Mamdani~\cite{mamdani}, con premesse in AND con il minimo, implicazione con il minimo, aggregazione con il massimo e defuzzificazione con il baricentro. Gli insiemi della fattibilità seguono le soglie di ISO/SAE 21434, Allegato G~\cite{iso21434}. Lo script verifica che il sistema sia monotono: un aumento di impatto o di fattibilità non riduce mai il rischio.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{rischio-classico}
+\caption{Metodo classico. A sinistra la posizione dei trattamenti nella matrice impatto per probabilità; a destra il rischio inerente e il rischio residuo prima e dopo il piano di trattamento. Lo sfondo indica le fasce della scala a 8 livelli.}
+\label{fig:classico}
+\end{figure}
+
+\paragraph{Metodo fuzzy.} È applicato per minaccia. La fattibilità usa la formula della sfruttabilità di CVSS v3.1~\cite{cvss31}, l'impatto è la media di gravità e controllabilità; l'inferenza è di Mamdani~\cite{mamdani}, con premesse in AND con il minimo, implicazione con il minimo, aggregazione con il massimo e defuzzificazione con il baricentro. Gli insiemi della fattibilità seguono le soglie di ISO/SAE 21434, Allegato G~\cite{iso21434}. Lo script verifica che il sistema sia monotono: un aumento di impatto o di fattibilità non riduce mai il rischio. Le funzioni di appartenenza sono nella figura~\ref{fig:insiemi}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{rischio-fuzzy-insiemi}
+\caption{Funzioni di appartenenza degli ingressi (impatto e fattibilità) e dell'uscita (rischio) del sistema fuzzy.}
+\label{fig:insiemi}
+\end{figure}
 
 \begin{table}[ht]
 \centering
@@ -66,14 +80,28 @@ M-10 Consultazione impropria dalla dashboard & 2,67 (Molto-Basso) & 1,33 (Trascu
 \label{tab:fuzzy}
 \end{table}
 
-Il metodo classico, che lavora per dominio, mostra poco l'effetto delle misure tecniche: un dominio resta parziale finché ha anche una sola lacuna. Il metodo fuzzy, che lavora per minaccia, lo mostra sulle tre minacce trattate.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{rischio-fuzzy-superficie}
+\caption{Rischio defuzzificato al variare di impatto e fattibilità. I punti pieni sono le minacce prima del piano (più minacce possono coincidere); le frecce portano alla posizione dopo il piano delle tre minacce trattate.}
+\label{fig:superficie}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{rischio-fuzzy-minacce}
+\caption{Rischio fuzzy delle 18 minacce del modello, prima e dopo il piano di trattamento; i valori in grassetto sono quelli cambiati.}
+\label{fig:minacce}
+\end{figure}
+
+Il metodo classico, che lavora per dominio, mostra poco l'effetto delle misure tecniche: un dominio resta parziale finché ha anche una sola lacuna. Il metodo fuzzy, che lavora per minaccia, lo mostra sulle tre minacce trattate (figure~\ref{fig:superficie} e~\ref{fig:minacce}).
 
 \paragraph{Limite del metodo fuzzy.} CVSS misura la facilità di sfruttare vulnerabilità \emph{tecniche}, pensando soprattutto ad attacchi remoti, e assegna al vettore fisico il peso più basso. Le minacce più gravi per un varco sono invece fisiche: PIN osservato insieme alla clonazione del badge (M-02), furto della scheda di memoria del gateway (M-04), ingresso al seguito di un addetto (M-15). Il metodo le colloca più in basso di quanto meritino per la biosicurezza; per queste minacce si adotta il giudizio più prudente fra i metodi.
 
 \section{Valutazione d'impatto (DPIA)}
 \label{sec:dpia}
 
-La DPIA è obbligatoria: il trattamento è nell'elenco del Garante~\cite{garante-dpia} (sistemi da cui deriva un possibile controllo a distanza dei dipendenti) e soddisfa tre criteri delle linee guida WP248~\cite{wp248} (monitoraggio sistematico, interessati vulnerabili, uso innovativo di tecnologie). Segue il ciclo di gestione del rischio del corso con la struttura dello strumento PIA della CNIL~\cite{cnil-pia}: contesto, principi fondamentali, rischi, validazione.
+La DPIA è obbligatoria: il trattamento è nell'elenco del Garante~\cite{garante-dpia} (sistemi da cui deriva un possibile controllo a distanza dei dipendenti) e soddisfa tre criteri delle linee guida WP248~\cite{wp248} (monitoraggio sistematico, interessati vulnerabili, uso innovativo di tecnologie). Segue il ciclo di gestione del rischio (identificazione, analisi, valutazione, trattamento, monitoraggio) con la struttura dello strumento PIA della CNIL~\cite{cnil-pia}: contesto, principi fondamentali, rischi, validazione.
 
 \paragraph{Principi.} Finalità, basi giuridiche, minimizzazione, esattezza, informazione e diritti risultano accettabili. Il periodo di 12 mesi è motivato dal ciclo semestrale d'inventario degli agenti biologici e dalla latenza delle infezioni contratte in laboratorio. Resta migliorabile la cancellazione automatica delle credenziali degli addetti revocati, prevista nel piano d'azione.
 

@@ -44,7 +44,7 @@ Il commitment è `SHA-256(0x03 ‖ nonce ‖ numero della voce a 64 bit ‖ hash
 
 ### Protezione dei dati
 
-Il progetto segue le indicazioni del corso (Lezione 10, slide 443–466) e delle linee guida EDPB 02/2025 su blockchain e GDPR:
+Il progetto segue le linee guida EDPB 02/2025 su blockchain e GDPR:
 
 - **Nessun dato personale, pseudonimo o chiave crittografica on-chain.** Il registro contiene solo commitment, indice della finestra temporale e stato. Gli orari dei singoli eventi e il numero di eventi non compaiono in chiaro: il conteggio entra nel commitment.
 - **Commitment non ricollegabile.** Il commitment include un valore casuale (nonce) conservato solo nel database del backend. Chi possiede una copia degli eventi ma non il nonce non può collegarli all'ancora on-chain.

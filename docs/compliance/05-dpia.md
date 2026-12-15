@@ -3,7 +3,7 @@
 **Titolare:** Alfa Biotech S.r.l. (scenario fittizio, vedi [README](README.md))
 **Versione:** bozza 0.1 — dicembre 2026
 **Riferimento normativo:** artt. 35 e 36 GDPR; provvedimento del Garante n. 467 dell'11 ottobre 2018; linee guida WP248 rev. 01
-**Metodo:** ciclo di gestione del rischio della Lezione 10 (identificazione, analisi, valutazione, trattamento, monitoraggio) con la struttura in quattro parti dello strumento PIA della CNIL (contesto, principi fondamentali, rischi, validazione), usato come riferimento e non come norma.
+**Metodo:** ciclo di gestione del rischio (identificazione, analisi, valutazione, trattamento, monitoraggio) con la struttura in quattro parti dello strumento PIA della CNIL (contesto, principi fondamentali, rischi, validazione), usato come riferimento e non come norma.
 
 Questa valutazione riguarda i trattamenti T1, T2 e T3 del [registro](01-registro-trattamenti.md). Raccoglie i documenti del pacchetto e ne trae le conclusioni: dove un tema è già trattato altrove, qui si riporta l'esito e si rimanda al documento.
 
@@ -189,4 +189,3 @@ La DPIA si riesamina almeno una volta l'anno e in ogni caso quando cambia il tra
 - Garante per la protezione dei dati personali, provvedimento n. 467 dell'11 ottobre 2018, *Elenco delle tipologie di trattamenti soggetti al requisito di una valutazione d'impatto*.
 - Gruppo di lavoro Articolo 29, *Linee guida in materia di valutazione d'impatto sulla protezione dei dati* (WP248 rev. 01).
 - CNIL, *Privacy Impact Assessment (PIA) — Methodology* e strumento PIA (riferimento, non norma applicabile in Italia).
-- Lezione 10 del corso di Sicurezza dei Dati, sezioni sul ciclo di gestione del rischio e sulla DPIA.

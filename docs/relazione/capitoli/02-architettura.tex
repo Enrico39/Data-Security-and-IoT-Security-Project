@@ -19,7 +19,14 @@ Registro & Rete Hyperledger Besu permissioned con contratti \file{AuditAnchor} e
 \label{tab:livelli}
 \end{table}
 
-Il percorso di un evento è il seguente:
+\begin{figure}[ht]
+\centering
+\resizebox{\textwidth}{!}{\input{figure/architettura}}
+\caption{Componenti e collegamenti. L'unica porta raggiungibile dalla rete locale è la 8883 del broker; gli altri servizi ascoltano solo sull'interfaccia locale del server.}
+\label{fig:architettura}
+\end{figure}
+
+Il percorso di un evento (figura~\ref{fig:architettura}) è il seguente:
 \begin{enumerate}
   \item l'addetto avvicina il badge e digita il PIN; il terminale li trasmette al gateway sul collegamento seriale locale;
   \item il gateway verifica i due fattori e la policy, decide, comanda il LED e produce un evento firmato con ECDSA P-256, che conserva in una coda locale;

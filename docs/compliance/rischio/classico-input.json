@@ -1,5 +1,5 @@
 {
-  "_descrizione": "Ingressi dell'analisi del rischio classica (Lezione 10). Ogni valore è un giudizio del titolare, motivato nel campo 'perche'. Per i controlli, 'valore' descrive il sistema prima del piano di trattamento del rischio della DPIA; 'dopo', se presente, lo descrive con le misure del piano attuate (motivazione in 'dopo_perche'); se manca, il controllo non cambia. Lo script rischio_classico.py li legge e calcola rischio inerente, livello di controllo e rischio residuo, prima e dopo.",
+  "_descrizione": "Ingressi dell'analisi del rischio con il metodo classico. Ogni valore è un giudizio del titolare, motivato nel campo 'perche'. Per i controlli, 'valore' descrive il sistema prima del piano di trattamento del rischio della DPIA; 'dopo', se presente, lo descrive con le misure del piano attuate (motivazione in 'dopo_perche'); se manca, il controllo non cambia. Lo script rischio_classico.py li legge e calcola rischio inerente, livello di controllo e rischio residuo, prima e dopo.",
   "scale": {
     "impatto": {"1": "Trascurabile", "2": "Limitato", "3": "Significativo", "4": "Massimo"},
     "probabilita": {"1": "Evento raro (semestrale/annuale)", "2": "Evento improbabile (mensile/trimestrale)", "3": "Evento possibile (settimanale)", "4": "Evento probabile (giornaliero)"},

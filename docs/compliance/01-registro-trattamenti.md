@@ -130,4 +130,3 @@ Le misure tecniche e organizzative saranno descritte in dettaglio nel documento 
 - Legge 20 maggio 1970, n. 300 (Statuto dei lavoratori), art. 4: [testo su Brocardi](https://www.brocardi.it/statuto-lavoratori/titolo-i/art4.html).
 - Garante per la protezione dei dati personali, *Misure e accorgimenti prescritti ai titolari dei trattamenti effettuati con strumenti elettronici relativamente alle attribuzioni delle funzioni di amministratore di sistema*, 27 novembre 2008, doc. web n. 1577499: [testo](https://www.garanteprivacy.it/web/guest/home/docweb/-/docweb-display/docweb/1577499).
 - CNIL, *L'accès aux locaux et le contrôle des horaires sur le lieu de travail* (riferimento comparativo): [pagina](https://cnil.fr/fr/acces-locaux-controle-des-horaires-au-travail).
-- Lezione 10 del corso di Sicurezza dei Dati, sezioni "Registro delle Attività di Trattamento" e "Risk Assessment".

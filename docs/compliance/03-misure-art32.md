@@ -13,7 +13,7 @@ Per ogni misura si indicano dove è attuata nel repository e il suo stato:
 - **Organizzativa**: misura dello scenario, che nel prototipo non ha codice (per esempio una nomina o una procedura);
 - **Da attuare**: prevista ma non realizzata.
 
-L'ultima sezione riassume le misure per dominio di controllo ISO/IEC 27001, come richiesto dall'analisi del rischio della Lezione 10.
+L'ultima sezione riassume le misure per dominio di controllo ISO/IEC 27001, usati dall'[analisi del rischio](rischio/README.md) con il metodo classico.
 
 ---
 
@@ -106,7 +106,7 @@ L'ultima sezione riassume le misure per dominio di controllo ISO/IEC 27001, come
 
 ## 6. Riepilogo per dominio ISO/IEC 27001
 
-L'analisi del rischio della Lezione 10 valuta l'efficacia dei controlli sui 14 domini dell'Allegato A di ISO/IEC 27001:2013. La tabella collega i domini alle misure di questo documento; i valori numerici da usare nel calcolo del rischio saranno fissati nei file di ingresso degli script di analisi, non qui.
+L'analisi del rischio con il metodo classico valuta l'efficacia dei controlli sui 14 domini dell'Allegato A di ISO/IEC 27001:2013. La tabella collega i domini alle misure di questo documento; i valori numerici da usare nel calcolo del rischio saranno fissati nei file di ingresso degli script di analisi, non qui.
 
 | Dominio | Misure principali | Stato complessivo |
 |---|---|---|
@@ -136,4 +136,3 @@ L'analisi del rischio della Lezione 10 valuta l'efficacia dei controlli sui 14 d
 - NIST FIPS 201-3, *Personal Identity Verification (PIV) of Federal Employees and Contractors*, 2022.
 - OWASP, *Password Storage Cheat Sheet* (parametri di Argon2id).
 - RFC 6962 (Merkle tree), RFC 6979 (ECDSA deterministico), RFC 8446 (TLS 1.3), RFC 8785 (JSON canonico).
-- Lezione 10 del corso di Sicurezza dei Dati, sezioni sulle misure di sicurezza e sul risk assessment.

@@ -1,6 +1,6 @@
 # Pacchetto conformità
 
-Questa cartella raccoglie la documentazione di protezione dei dati del varco a due fattori (badge e PIN), redatta come la redigerebbe il titolare di un trattamento reale. Segue la struttura della Lezione 10 del corso di Sicurezza dei Dati: registro delle attività di trattamento, basi giuridiche e valutazione del legittimo interesse, misure di sicurezza, modello delle minacce, analisi del rischio (classica e fuzzy), valutazione d'impatto (DPIA), informativa e procedure.
+Questa cartella raccoglie la documentazione di protezione dei dati del varco a due fattori (badge e PIN), redatta come la redigerebbe il titolare di un trattamento reale. Comprende: registro delle attività di trattamento, basi giuridiche e valutazione del legittimo interesse, misure di sicurezza, modello delle minacce, analisi del rischio (classica e fuzzy), valutazione d'impatto (DPIA), informativa e procedure.
 
 ## Scenario
 

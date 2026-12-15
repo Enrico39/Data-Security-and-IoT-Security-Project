@@ -11,3 +11,7 @@
 *.lot
 *.synctex.gz
 main.pdf
+
+# Ambiente Python degli script di analisi.
+analisi/.venv/
+__pycache__/

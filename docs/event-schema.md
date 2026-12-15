@@ -1,6 +1,6 @@
 # Formato degli eventi e interfaccia gateway ↔ backend
 
-**Stato:** bozza da approvare (v0.4, allineata alle decisioni della riunione dell'11 novembre 2026, al terminale a due fattori, badge e PIN, adottato il 26 novembre 2026, e alle indicazioni del corso su blockchain e GDPR)
+**Stato:** bozza da approvare (v0.4, allineata alle decisioni della riunione dell'11 novembre 2026, al terminale a due fattori, badge e PIN, adottato il 26 novembre 2026, e alle linee guida EDPB 02/2025 su blockchain e GDPR)
 **Ambito:** definisce l'unico punto di contatto fra la parte IoT (Arduino, Raspberry Pi 1) e la parte Data Security (backend, blockchain, DApp). Tutto ciò che sta prima della pubblicazione MQTT è responsabilità del gateway; tutto ciò che sta dopo è responsabilità del backend.
 
 **Componenti coinvolti** (da `architecture_guidelines.md`):
@@ -220,7 +220,7 @@ Gli eventi che superano i controlli vengono salvati integralmente (busta compres
 
 ## 8. Lotti e ancoraggio on-chain
 
-Il contratto è `AuditAnchor` (`blockchain/contracts/AuditAnchor.sol`), installato su una rete Besu permissioned con consenso QBFT. Lo schema segue il modello "dati off-chain, prove on-chain" della Lezione 10 (slide 463–466).
+Il contratto è `AuditAnchor` (`blockchain/contracts/AuditAnchor.sol`), installato su una rete Besu permissioned con consenso QBFT. Lo schema segue il modello "dati off-chain, prove on-chain" delle linee guida EDPB 02/2025 su blockchain e GDPR.
 
 ### 8.1 Finestre temporali
 
@@ -245,7 +245,7 @@ commitment = SHA-256( 0x02 || nonce || radice || conteggio (uint32, big-endian) 
 
 Sulla catena vanno solo `commitment` e `windowId`. Il byte `0x02` separa il commitment da foglie e nodi. Il conteggio degli eventi è dentro il commitment, quindi non compare in chiaro.
 
-Senza il nonce il commitment non si può ricollegare agli eventi, nemmeno da chi ne possiede una copia. È il "commitment / hash con chiave" indicato dalla Lezione 10 (slide 457).
+Senza il nonce il commitment non si può ricollegare agli eventi, nemmeno da chi ne possiede una copia. È il "commitment" (impronta con un valore segreto) indicato dalle stesse linee guida come tecnica per non scrivere dati personali sulla catena.
 
 ### 8.3 Verifica
 

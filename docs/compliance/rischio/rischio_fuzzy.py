@@ -1,4 +1,4 @@
-"""Analisi del rischio fuzzy secondo lo schema della Lezione 10 (Fattibilità/Impatto).
+"""Analisi del rischio fuzzy con due ingressi: fattibilità e impatto.
 
 Per ogni minaccia del modello delle minacce:
 
@@ -17,14 +17,14 @@ Per ogni minaccia del modello delle minacce:
    loro baricentro si sposterebbe con il grado di attivazione e il sistema
    perderebbe la monotonia (verificabile con --verifica). Il risultato cade
    comunque fra 0 e 16, perché è una media dei vertici degli insiemi.
-6. Il valore ottenuto è ricondotto alla scala a 8 livelli della Lezione 10, la
-   stessa dell'analisi classica, per poter confrontare i due metodi.
+6. Il valore ottenuto è ricondotto alla scala a 8 livelli dell'analisi
+   classica, per poter confrontare i due metodi.
 
 Il calcolo si fa due volte: con i valori prima del piano di trattamento del
 rischio della DPIA e con le misure del piano attuate (campo "dopo" di ogni
 minaccia, che sostituisce solo i valori che cambiano).
 
-Scelte di progetto (le slide non fissano funzioni di appartenenza e regole):
+Scelte di progetto (funzioni di appartenenza e regole):
 
 - Fattibilità: quattro insiemi le cui soglie seguono la classificazione della
   sfruttabilità CVSS di ISO/SAE 21434, Allegato G (molto bassa fino a 1,05,
@@ -206,7 +206,7 @@ def analizza(dati: dict, dopo: bool = False) -> list[dict]:
 
 def verifica_monotonia() -> list[str]:
     """Controlla su una griglia che il rischio non diminuisca mai quando
-    aumentano l'impatto o la fattibilità (verifica suggerita dalla Lezione 10).
+    aumentano l'impatto o la fattibilità.
 
     Returns:
         Elenco delle violazioni trovate (vuoto se il sistema è monotono).
@@ -269,7 +269,7 @@ def tabella_markdown(dati: dict) -> str:
 
 def main() -> None:
     """Legge gli ingressi, stampa i risultati e, con le opzioni, li salva o verifica il sistema."""
-    parser = argparse.ArgumentParser(description="Analisi del rischio fuzzy (Lezione 10).")
+    parser = argparse.ArgumentParser(description="Analisi del rischio fuzzy.")
     parser.add_argument("--input", default=QUI / "fuzzy-input.json", type=Path)
     parser.add_argument("--scrivi", action="store_true", help="scrive risultati-fuzzy.md")
     parser.add_argument("--verifica", action="store_true", help="controlla la monotonia del sistema")

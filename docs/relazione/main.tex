@@ -15,6 +15,9 @@
 \usepackage{xcolor}
 \usepackage{listings}
 \usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc}
 \usepackage[obeyspaces,spaces]{url}
 \usepackage[hidelinks]{hyperref}
 
@@ -37,6 +40,9 @@
 \def\UrlBreaks{\do\/\do\.\do\_\do\-}
 
 \setlist{itemsep=2pt,topsep=4pt}
+
+% Figure: i PDF generati dagli script di analisi/ e i disegni TikZ stanno in figure/.
+\graphicspath{{figure/}}
 
 \title{Controllo accessi a due fattori per un laboratorio di contenimento\\[0.5em]
   \large Badge NFC e PIN, eventi firmati, registro ancorato su blockchain e protezione dei dati}

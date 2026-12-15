@@ -1,5 +1,5 @@
 {
-  "_descrizione": "Ingressi dell'analisi del rischio fuzzy (Lezione 10, slide sullo schema Fattibilità/Impatto). Ogni minaccia del modello delle minacce (04-modello-minacce.md) è descritta con le metriche di sfruttabilità di CVSS v3.1 e con gravità e controllabilità su scala 1-4. I valori descrivono il sistema prima del piano di trattamento del rischio della DPIA; il campo 'dopo', se presente, indica i valori che cambiano con le misure del piano attuate (motivazione in 'perche'); se manca, la minaccia non cambia. Lo script rischio_fuzzy.py calcola fattibilità, impatto e rischio, prima e dopo.",
+  "_descrizione": "Ingressi dell'analisi del rischio fuzzy (schema fattibilità/impatto). Ogni minaccia del modello delle minacce (04-modello-minacce.md) è descritta con le metriche di sfruttabilità di CVSS v3.1 e con gravità e controllabilità su scala 1-4. I valori descrivono il sistema prima del piano di trattamento del rischio della DPIA; il campo 'dopo', se presente, indica i valori che cambiano con le misure del piano attuate (motivazione in 'perche'); se manca, la minaccia non cambia. Lo script rischio_fuzzy.py calcola fattibilità, impatto e rischio, prima e dopo.",
   "metriche_cvss": {
     "_fonte": "FIRST, Common Vulnerability Scoring System v3.1: Specification Document, sezione 7.4 (valori delle metriche).",
     "V": {
