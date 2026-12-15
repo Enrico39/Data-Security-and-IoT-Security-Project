@@ -99,8 +99,9 @@ L'ultima sezione riassume le misure per dominio di controllo ISO/IEC 27001, come
 | Nomina del responsabile della biosicurezza, unico autorizzato a rilasciare e revocare badge e PIN. | Organizzativa |
 | Designazione individuale degli amministratori di sistema e verifica annuale del loro operato (provv. Garante 27/11/2008). | Organizzativa; il registro tecnico degli accessi è attuato |
 | Accesso alla dashboard limitato ad auditor, responsabile della biosicurezza e DPO; il medico competente riceve da chi indaga solo gli eventi utili a ricostruire un'esposizione. Consegna riservata dei token personali e revoca alla cessazione dell'incarico. | Tecnica (utenti nominativi) e organizzativa |
-| Informativa agli addetti prima dell'attivazione del varco (art. 13 GDPR, art. 4 c. 3 Statuto dei lavoratori), integrata nella formazione sul rischio biologico (art. 278 TUSL). | Da attuare |
-| Procedura di gestione degli incidenti: allarmi, indagini motivate, blocchi di conservazione, notifica di violazioni (artt. 33–34 GDPR). | Parziale: gli strumenti esistono, la procedura scritta no |
+| [Informativa agli addetti](06-informativa.md) prima dell'attivazione del varco (art. 13 GDPR, art. 4 c. 3 Statuto dei lavoratori), integrata nella formazione sul rischio biologico (art. 278 TUSL). | Organizzativa: testo redatto; consegna e formazione sono dello scenario |
+| [Procedura di gestione degli incidenti](07-procedure.md#1-gestione-degli-incidenti-e-delle-violazioni-dei-dati): rilevazione, contenimento, indagine motivata, blocchi di conservazione, notifica di violazioni (artt. 33–34 GDPR) e registro delle violazioni. | Attuata: strumenti collaudati e procedura scritta |
+| [Procedure di gestione degli addetti, degli utenti della dashboard, degli amministratori e delle copie di sicurezza](07-procedure.md), con riesame trimestrale dell'elenco degli addetti e verifica annuale dell'operato degli amministratori. | Organizzativa: procedure scritte, applicazione dello scenario |
 | Distribuzione dei PIN all'addetto in modo riservato (consegna di persona, mai via e-mail). | Organizzativa |
 
 ## 6. Riepilogo per dominio ISO/IEC 27001
@@ -109,20 +110,20 @@ L'analisi del rischio della Lezione 10 valuta l'efficacia dei controlli sui 14 d
 
 | Dominio | Misure principali | Stato complessivo |
 |---|---|---|
-| A.5 Politiche per la sicurezza | registro dei trattamenti, questo documento | Parziale |
+| A.5 Politiche per la sicurezza | registro dei trattamenti, questo documento, procedure organizzative | Parziale: manca una politica di sicurezza approvata formalmente |
 | A.6 Organizzazione della sicurezza | ruoli nel registro (biosicurezza, DPO, auditor, amministratori) | Organizzativa |
-| A.7 Sicurezza delle risorse umane | informativa e formazione | Da attuare |
+| A.7 Sicurezza delle risorse umane | informativa e formazione | Organizzativa: informativa redatta |
 | A.8 Gestione degli asset | registro dei gateway (`gateways.json`), elenco degli addetti | Parziale |
-| A.9 Controllo degli accessi | 2FA, blocchi, ACL, minimo privilegio, utenti nominativi della dashboard | Attuata |
-| A.10 Crittografia | ECDSA P-256, RFC 6979, Argon2id, HMAC, TLS 1.3, commitment | Attuata; manca la cifratura a riposo |
+| A.9 Controllo degli accessi | 2FA, blocchi, ACL, minimo privilegio, utenti nominativi della dashboard | Parziale: l'account amministrativo di MongoDB è unico |
+| A.10 Crittografia | ECDSA P-256, RFC 6979, Argon2id, HMAC, TLS 1.3, commitment, backup cifrati | Parziale: manca la cifratura a riposo del database |
 | A.11 Sicurezza fisica e ambientale | terminale e gateway nel perimetro del laboratorio | Organizzativa |
 | A.12 Sicurezza delle attività operative | registro degli amministratori, allarmi, controllo delle dipendenze, backup cifrati del backend | Parziale: manca il backup delle chiavi del gateway |
 | A.13 Sicurezza delle comunicazioni | mTLS, servizi solo in locale, Besu permissioned | Attuata |
 | A.14 Acquisizione, sviluppo e manutenzione | test automatici, vettori di interoperabilità, revisione del codice | Attuata |
 | A.15 Relazioni con i fornitori | nessun responsabile esterno: tutto gestito dal titolare | Non applicabile |
-| A.16 Gestione degli incidenti | allarmi, indagini motivate, blocchi di conservazione | Parziale: manca la procedura scritta |
-| A.17 Continuità operativa | funzionamento offline, coda persistente, ripresa dell'ancoraggio | Parziale: nodo e database unici |
-| A.18 Conformità | registro, basi giuridiche, conservazione 12 mesi, DPIA | Parziale: DPIA in corso |
+| A.16 Gestione degli incidenti | allarmi, indagini motivate, blocchi di conservazione, procedura scritta con notifica delle violazioni | Attuata |
+| A.17 Continuità operativa | funzionamento offline, coda persistente, ripresa dell'ancoraggio, backup cifrati con prova di ripristino | Parziale: nodo Besu e database unici |
+| A.18 Conformità | registro, basi giuridiche, informativa, conservazione 12 mesi, DPIA | Attuata |
 
 ---
 

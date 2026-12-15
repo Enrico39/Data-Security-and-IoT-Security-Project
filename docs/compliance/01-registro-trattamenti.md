@@ -104,7 +104,7 @@ Le misure tecniche e organizzative saranno descritte in dettaglio nel documento 
 - **Controllo degli accessi ai sistemi:** broker MQTT con utenti e ACL per gateway; database con utente applicativo a privilegio minimo; servizi esposti solo in locale; rete Besu con permissioning degli account.
 - **Amministratori di sistema:** designazione individuale e registrazione dei loro accessi ai sistemi, conservata per almeno sei mesi, come prescritto dal provvedimento del Garante del 27 novembre 2008. Il prototipo registra gli accessi a MongoDB degli utenti diversi da quello applicativo, gli accessi falliti e i comandi `docker exec` nei container, in un registro con catena di hash verificabile (`npm run admin-log`), insieme a creazioni e revoche degli utenti della dashboard. La testa del registro è ancorata su Besu come commitment con nonce segreto, senza dati ricollegabili agli accessi, così si rileva anche la cancellazione delle ultime voci. La designazione individuale è una misura organizzativa dello scenario.
 - **Limitazione della conservazione:** cancellazione automatica a 12 mesi, con dichiarazione on-chain.
-- **Trasparenza verso i lavoratori:** informativa specifica sul varco prima dell'attivazione (art. 13 GDPR e art. 4, comma 3, Statuto dei lavoratori), integrata nella formazione sul rischio biologico prevista dall'art. 278 TUSL. **Da redigere.**
+- **Trasparenza verso i lavoratori:** informativa specifica sul varco prima dell'attivazione (art. 13 GDPR e art. 4, comma 3, Statuto dei lavoratori), integrata nella formazione sul rischio biologico prevista dall'art. 278 TUSL: [testo dell'informativa](06-informativa.md).
 
 ---
 
@@ -117,8 +117,9 @@ Le misure tecniche e organizzative saranno descritte in dettaglio nel documento 
 | Rilevazione di PIN errati ripetuti | Implementata nel backend (`backend/src/alerts.js`); gli allarmi si chiudono dalla dashboard con una motivazione |
 | Cancellazione delle credenziali 12 mesi dopo la revoca | Da implementare: oggi la revoca disattiva l'addetto ma non lo cancella |
 | Conservazione oltre i 12 mesi per incidenti (blocchi di conservazione) | Implementata (`backend/src/anchor/retention.js`, `backend/src/api.js`, scheda "Conservazioni" della dashboard) |
-| Registro degli accessi degli amministratori di sistema | Implementato (`backend/src/admin-log.js`, `npm run admin-log`); raccolta periodica (`--watch` o cron), conservazione 12 mesi con cancellazione automatica; registra l'account, non la persona |
-| Informativa ai lavoratori | Da redigere |
+| Registro degli accessi degli amministratori di sistema | Implementato (`backend/src/admin-log.js`, `npm run admin-log`); raccolta periodica (`--watch` o cron), conservazione 12 mesi con cancellazione automatica, testa ancorata su Besu; registra l'account, non la persona |
+| Procedure organizzative (incidenti e violazioni, addetti e credenziali, utenti della dashboard, amministratori, copie di sicurezza) | Redatte ([07-procedure.md](07-procedure.md)) |
+| Informativa ai lavoratori | Redatta ([06-informativa.md](06-informativa.md)) |
 
 ---
 

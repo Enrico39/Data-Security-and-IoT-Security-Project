@@ -22,6 +22,15 @@ python3 rischio_fuzzy.py --scrivi       # calcola e scrive risultati-fuzzy.md
 
 Per cambiare un giudizio si modifica il file JSON, motivandolo nel campo `perche`, e si rilancia lo script. I file dei risultati non vanno modificati a mano.
 
+## Prima e dopo il piano di trattamento
+
+Entrambi gli script calcolano il rischio due volte, come richiede la fase di trattamento del rischio della [DPIA](../05-dpia.md):
+
+- **prima** del piano di trattamento, con i valori dei campi principali;
+- **dopo**, con le misure del piano attuate. Nel metodo classico ogni controllo può avere un campo `dopo` con il nuovo punteggio e il motivo in `dopo_perche`; nel metodo fuzzy ogni minaccia può avere un blocco `dopo` con i soli valori che cambiano (metriche CVSS, gravità, controllabilità) e il motivo in `perche`. Se il campo manca, il valore non cambia.
+
+Le misure del piano agiscono soprattutto su minacce specifiche (consultazione impropria, amministratore infedele, perdita del database). Per questo il metodo fuzzy, che lavora per minaccia, ne mostra l'effetto più del metodo classico, che lavora per dominio ISO: un dominio resta "parziale" finché resta anche una sola lacuna.
+
 ## Metodo classico
 
 È applicato **per trattamento**, come nella Lezione 10:

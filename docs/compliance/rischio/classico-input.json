@@ -1,31 +1,42 @@
 {
-  "_descrizione": "Ingressi dell'analisi del rischio classica (Lezione 10). Ogni valore è un giudizio del titolare, motivato nel campo 'perche'. Lo script rischio_classico.py li legge e calcola rischio inerente, livello di controllo e rischio residuo.",
+  "_descrizione": "Ingressi dell'analisi del rischio classica (Lezione 10). Ogni valore è un giudizio del titolare, motivato nel campo 'perche'. Per i controlli, 'valore' descrive il sistema prima del piano di trattamento del rischio della DPIA; 'dopo', se presente, lo descrive con le misure del piano attuate (motivazione in 'dopo_perche'); se manca, il controllo non cambia. Lo script rischio_classico.py li legge e calcola rischio inerente, livello di controllo e rischio residuo, prima e dopo.",
   "scale": {
     "impatto": {"1": "Trascurabile", "2": "Limitato", "3": "Significativo", "4": "Massimo"},
     "probabilita": {"1": "Evento raro (semestrale/annuale)", "2": "Evento improbabile (mensile/trimestrale)", "3": "Evento possibile (settimanale)", "4": "Evento probabile (giornaliero)"},
     "controllo": {"0": "assente", "0.5": "parzialmente soddisfatto", "1": "totalmente soddisfatto"}
   },
   "controlli_elettronici": [
-    {"id": "A.5",  "nome": "Politiche per la sicurezza delle informazioni", "valore": 0.5, "perche": "Registro dei trattamenti e misure art. 32 redatti, ma senza una politica di sicurezza approvata formalmente."},
+    {"id": "A.5",  "nome": "Politiche per la sicurezza delle informazioni", "valore": 0.5, "perche": "Registro dei trattamenti e misure art. 32 redatti, ma senza una politica di sicurezza approvata formalmente.",
+     "dopo": 0.5, "dopo_perche": "Procedure scritte aggiunte, ma ancora senza una politica di sicurezza approvata formalmente."},
     {"id": "A.6",  "nome": "Organizzazione della sicurezza delle informazioni", "valore": 0.5, "perche": "Ruoli definiti nel registro (biosicurezza, DPO, auditor, amministratori); designazioni non formalizzate nel prototipo."},
-    {"id": "A.7",  "nome": "Sicurezza delle risorse umane", "valore": 0, "perche": "Informativa e formazione degli addetti non ancora predisposte."},
+    {"id": "A.7",  "nome": "Sicurezza delle risorse umane", "valore": 0, "perche": "Informativa e formazione degli addetti non ancora predisposte.",
+     "dopo": 0.5, "dopo_perche": "Informativa redatta (06-informativa.md); consegna e formazione sono misure organizzative dello scenario."},
     {"id": "A.8",  "nome": "Gestione degli asset", "valore": 0.5, "perche": "Gateway registrati in gateways.json; manca un inventario completo di server, chiavi e badge."},
-    {"id": "A.9",  "nome": "Controllo degli accessi", "valore": 0.5, "perche": "2FA, blocchi, ACL e minimo privilegio attuati; token della dashboard unico e account amministrativo condiviso."},
-    {"id": "A.10", "nome": "Crittografia", "valore": 0.5, "perche": "Firma, hash, TLS 1.3 e commitment attuati; manca la cifratura dei dati a riposo."},
+    {"id": "A.9",  "nome": "Controllo degli accessi", "valore": 0.5, "perche": "2FA, blocchi, ACL e minimo privilegio attuati; token della dashboard unico e account amministrativo condiviso.",
+     "dopo": 0.5, "dopo_perche": "Token personali della dashboard con revoca immediata e creazioni e revoche registrate; resta unico l'account amministrativo di MongoDB."},
+    {"id": "A.10", "nome": "Crittografia", "valore": 0.5, "perche": "Firma, hash, TLS 1.3 e commitment attuati; manca la cifratura dei dati a riposo.",
+     "dopo": 0.5, "dopo_perche": "Backup cifrati aggiunti; manca ancora la cifratura a riposo del database."},
     {"id": "A.11", "nome": "Sicurezza fisica e ambientale", "valore": 0.5, "perche": "Terminale e gateway nel perimetro del laboratorio (misura dello scenario); nessuna protezione contro l'ingresso al seguito."},
-    {"id": "A.12", "nome": "Sicurezza delle attività operative", "valore": 0.5, "perche": "Registro degli amministratori, allarmi e controllo delle dipendenze attuati; mancano i backup."},
+    {"id": "A.12", "nome": "Sicurezza delle attività operative", "valore": 0.5, "perche": "Registro degli amministratori, allarmi e controllo delle dipendenze attuati; mancano i backup.",
+     "dopo": 0.5, "dopo_perche": "Backup cifrati del backend e registro degli amministratori completo, ancorato su Besu; manca il backup delle chiavi del gateway."},
     {"id": "A.13", "nome": "Sicurezza delle comunicazioni", "valore": 1, "perche": "mTLS TLS 1.3, servizi esposti solo in locale, rete Besu permissioned."},
     {"id": "A.14", "nome": "Acquisizione, sviluppo e manutenzione dei sistemi", "valore": 1, "perche": "Test automatici su tutti i componenti, vettori di interoperabilità, collaudo hardware."},
     {"id": "A.15", "nome": "Relazioni con i fornitori", "valore": null, "perche": "Non applicabile: nessun responsabile esterno, tutto è gestito dal titolare. Escluso dal calcolo (peso uniforme sugli altri controlli)."},
-    {"id": "A.16", "nome": "Gestione degli incidenti", "valore": 0.5, "perche": "Allarmi, indagini motivate e blocchi di conservazione attuati; manca la procedura scritta."},
-    {"id": "A.17", "nome": "Disaster recovery e continuità operativa", "valore": 0.5, "perche": "Funzionamento offline e ripresa dell'ancoraggio attuati; nodo Besu e database unici, nessun backup."},
-    {"id": "A.18", "nome": "Conformità", "valore": 0.5, "perche": "Registro, basi giuridiche e conservazione definiti; DPIA in corso."}
+    {"id": "A.16", "nome": "Gestione degli incidenti", "valore": 0.5, "perche": "Allarmi, indagini motivate e blocchi di conservazione attuati; manca la procedura scritta.",
+     "dopo": 1, "dopo_perche": "Allarmi, indagini motivate e blocchi di conservazione collaudati, con procedura scritta di gestione degli incidenti e notifica delle violazioni (07-procedure.md)."},
+    {"id": "A.17", "nome": "Disaster recovery e continuità operativa", "valore": 0.5, "perche": "Funzionamento offline e ripresa dell'ancoraggio attuati; nodo Besu e database unici, nessun backup.",
+     "dopo": 0.5, "dopo_perche": "Backup cifrati con prova di ripristino verificata contro Besu; restano unici il nodo Besu e il database."},
+    {"id": "A.18", "nome": "Conformità", "valore": 0.5, "perche": "Registro, basi giuridiche e conservazione definiti; DPIA in corso.",
+     "dopo": 1, "dopo_perche": "Registro, basi giuridiche, informativa, procedure e DPIA redatti; conservazione definita e attuata."}
   ],
   "controlli_cartacei": [
-    {"id": "C.1", "nome": "Chiara identificazione di ruoli e responsabilità del controllo", "valore": 0.5, "perche": "Il responsabile della biosicurezza tiene l'elenco degli addetti; ruolo definito nello scenario, non formalizzato."},
-    {"id": "C.2", "nome": "Periodico svolgimento delle attività di controllo", "valore": 0, "perche": "Nessun riesame periodico dell'elenco previsto."},
-    {"id": "C.3", "nome": "Formale definizione dei controlli in policy/procedure", "valore": 0, "perche": "Nessuna procedura scritta per la gestione dell'elenco."},
-    {"id": "C.4", "nome": "Misure di sicurezza fisiche per il cartaceo", "valore": 0.5, "perche": "Scenario: elenco custodito nell'ufficio del responsabile della biosicurezza, senza armadio chiuso dedicato."}
+    {"id": "C.1",  "nome": "Chiara identificazione di ruoli e responsabilità del controllo", "valore": 0.5, "perche": "Il responsabile della biosicurezza tiene l'elenco degli addetti; ruolo definito nello scenario, non formalizzato."},
+    {"id": "C.2",  "nome": "Periodico svolgimento delle attività di controllo", "valore": 0, "perche": "Nessun riesame periodico dell'elenco previsto.",
+     "dopo": 0.5, "dopo_perche": "Riesame trimestrale dell'elenco degli addetti previsto dalla procedura 2.3; applicazione dello scenario."},
+    {"id": "C.3",  "nome": "Formale definizione dei controlli in policy/procedure", "valore": 0, "perche": "Nessuna procedura scritta per la gestione dell'elenco.",
+     "dopo": 1, "dopo_perche": "Gestione dell'elenco definita per iscritto: autorizzazione, revoca, riesame, cancellazione e custodia (07-procedure.md, procedura 2)."},
+    {"id": "C.4",  "nome": "Misure di sicurezza fisiche per il cartaceo", "valore": 0.5, "perche": "Scenario: elenco custodito nell'ufficio del responsabile della biosicurezza, senza armadio chiuso dedicato.",
+     "dopo": 0.5, "dopo_perche": "Custodia in armadio chiuso a chiave prevista dalla procedura 2.5; misura fisica dello scenario."}
   ],
   "trattamenti": [
     {"id": "T1", "nome": "Autorizzazione dell'accesso al laboratorio", "tipologia": "elettronico",

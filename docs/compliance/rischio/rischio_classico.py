@@ -12,6 +12,11 @@ Per ogni trattamento del registro:
 3. Rischio residuo = Rischio inerente x (1 - Livello di controllo).
 4. Il rischio residuo è ricondotto alla scala qualitativa a 8 livelli.
 
+Il calcolo si fa due volte: con i valori dei controlli prima del piano di
+trattamento del rischio della DPIA (campo "valore") e con le misure del piano
+attuate (campo "dopo"; se manca, il controllo non cambia). Impatto e
+probabilità dei trattamenti non cambiano: le misure agiscono sui controlli.
+
 Uso, dalla cartella docs/compliance/rischio/:
     python3 rischio_classico.py                 legge classico-input.json
     python3 rischio_classico.py --scrivi         scrive anche risultati-classico.md
@@ -63,11 +68,14 @@ def livello(valore: float) -> tuple[str, str]:
     raise AssertionError("non raggiungibile")
 
 
-def livello_controllo(controlli: list[dict]) -> float:
+def livello_controllo(controlli: list[dict], campo: str = "valore") -> float:
     """Media a peso uniforme dei controlli applicabili (valore diverso da null).
 
     Args:
         controlli: elenco di controlli con il campo "valore" (0, 0.5, 1 o null).
+        campo: "valore" per la situazione prima del piano di trattamento, "dopo"
+            per quella con le misure attuate (se un controllo non ha "dopo",
+            vale "valore").
 
     Returns:
         Livello di controllo fra 0 e 1.
@@ -75,7 +83,8 @@ def livello_controllo(controlli: list[dict]) -> float:
     Raises:
         ValueError: se un valore non è 0, 0,5 o 1, o se nessun controllo è applicabile.
     """
-    applicabili = [c["valore"] for c in controlli if c["valore"] is not None]
+    valori = [c.get(campo, c["valore"]) for c in controlli]
+    applicabili = [v for v in valori if v is not None]
     for v in applicabili:
         if v not in (0, 0.5, 1):
             raise ValueError(f"valore di controllo non ammesso: {v}")
@@ -84,17 +93,18 @@ def livello_controllo(controlli: list[dict]) -> float:
     return sum(applicabili) / len(applicabili)
 
 
-def analizza(dati: dict) -> list[dict]:
+def analizza(dati: dict, campo: str = "valore") -> list[dict]:
     """Calcola rischio inerente, controllo e rischio residuo di ogni trattamento.
 
     Args:
         dati: contenuto di classico-input.json.
+        campo: "valore" (prima del piano di trattamento) o "dopo" (misure attuate).
 
     Returns:
         Un dizionario per trattamento con tutti i valori intermedi.
     """
-    elettronico = livello_controllo(dati["controlli_elettronici"])
-    cartaceo = livello_controllo(dati["controlli_cartacei"])
+    elettronico = livello_controllo(dati["controlli_elettronici"], campo)
+    cartaceo = livello_controllo(dati["controlli_cartacei"], campo)
     risultati = []
     for t in dati["trattamenti"]:
         for campo in ("impatto", "probabilita"):
@@ -126,28 +136,43 @@ def analizza(dati: dict) -> list[dict]:
     return risultati
 
 
-def tabella_markdown(dati: dict, risultati: list[dict]) -> str:
-    """Rende i risultati come tabella Markdown, con i livelli di controllo."""
-    elettronico = livello_controllo(dati["controlli_elettronici"])
-    cartaceo = livello_controllo(dati["controlli_cartacei"])
+def tabella_markdown(dati: dict) -> str:
+    """Rende i risultati prima e dopo il piano di trattamento come tabelle Markdown."""
     righe = [
         "# Risultati dell'analisi del rischio classica",
         "",
         "Generato da `rischio_classico.py` a partire da `classico-input.json`. Non modificare a mano: "
         "cambiare gli ingressi e rilanciare lo script.",
         "",
-        f"- Livello di controllo dei trattamenti elettronici: **{elettronico:.3f}**",
-        f"- Livello di controllo dei trattamenti cartacei: **{cartaceo:.3f}**",
-        "",
-        "| Trattamento | Tipologia | I | P | Rischio inerente | Controllo | Rischio residuo | Livello residuo |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Livello di controllo | Prima del piano di trattamento | Con le misure attuate |",
+        "|---|---|---|",
     ]
-    for r in risultati:
+    for nome, chiave in (("Trattamenti elettronici", "controlli_elettronici"),
+                         ("Trattamenti cartacei", "controlli_cartacei")):
+        prima = livello_controllo(dati[chiave], "valore")
+        dopo = livello_controllo(dati[chiave], "dopo")
+        righe.append(f"| {nome} | {prima:.3f} | {dopo:.3f} |")
+    prima_r = analizza(dati, "valore")
+    dopo_r = analizza(dati, "dopo")
+    righe += [
+        "",
+        "| Trattamento | Tipologia | I | P | Rischio inerente | Controllo prima | Residuo prima | "
+        "Controllo dopo | Residuo dopo |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for p, d in zip(prima_r, dopo_r):
         righe.append(
-            f"| {r['id']} — {r['nome']} | {r['tipologia']} | {r['impatto']} | {r['probabilita']} | "
-            f"{r['inerente']} ({r['livello_inerente']}) | {r['controllo']:.3f} | {r['residuo']:.2f} | "
-            f"{r['livello_residuo']} (fascia {r['fascia_residuo']}) |"
+            f"| {p['id']} — {p['nome']} | {p['tipologia']} | {p['impatto']} | {p['probabilita']} | "
+            f"{p['inerente']} ({p['livello_inerente']}) | {p['controllo']:.3f} | "
+            f"{p['residuo']:.2f} {p['livello_residuo']} (fascia {p['fascia_residuo']}) | "
+            f"{d['controllo']:.3f} | {d['residuo']:.2f} {d['livello_residuo']} (fascia {d['fascia_residuo']}) |"
         )
+    righe += ["", "## Controlli cambiati dal piano di trattamento", "",
+              "| Controllo | Prima | Dopo | Motivo |", "|---|---|---|---|"]
+    for chiave in ("controlli_elettronici", "controlli_cartacei"):
+        for c in dati[chiave]:
+            if "dopo" in c and c["dopo"] != c["valore"]:
+                righe.append(f"| {c['id']} {c['nome']} | {c['valore']} | {c['dopo']} | {c['dopo_perche']} |")
     return "\n".join(righe) + "\n"
 
 
@@ -159,8 +184,7 @@ def main() -> None:
     args = parser.parse_args()
 
     dati = json.loads(args.input.read_text(encoding="utf-8"))
-    risultati = analizza(dati)
-    testo = tabella_markdown(dati, risultati)
+    testo = tabella_markdown(dati)
     print(testo)
     if args.scrivi:
         uscita = QUI / "risultati-classico.md"

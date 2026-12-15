@@ -107,12 +107,12 @@ Si confrontano l'interesse del titolare con gli interessi, i diritti e le libert
 | Rischio per gli addetti | Garanzia |
 |---|---|
 | Uso per controllo dell'attività o delle presenze | Finalità escluse nel registro e nell'informativa; uso consentito solo per biosicurezza, esposizioni e incidenti. |
-| Consultazioni indiscriminate del registro | Accesso solo ad auditor, responsabile della biosicurezza, DPO e, per le esposizioni, medico competente. Negli elenchi solo pseudonimi abbreviati; lo pseudonimo completo richiede un'indagine motivata, registrata sulla catena con finalità e ruolo (`notifyAccess`) e, con la motivazione, nel registro delle consultazioni. |
+| Consultazioni indiscriminate del registro | Accesso solo ad auditor, responsabile della biosicurezza e DPO, ciascuno con un token personale; il medico competente riceve da chi indaga solo gli eventi utili a un'esposizione. Negli elenchi solo pseudonimi abbreviati; lo pseudonimo completo richiede un'indagine motivata, registrata sulla catena con finalità e ruolo (`notifyAccess`) e, con la motivazione, nel registro delle consultazioni. |
 | Identificazione non necessaria | Solo pseudonimi negli eventi; il collegamento con la persona si usa solo per indagini. |
 | Inferenze sanitarie | Il motivo delle revoche non è registrato; il collegamento fra accessi ed esposizioni avviene solo nel registro degli esposti, sotto la responsabilità del medico competente. |
 | Conservazione eccessiva | Cancellazione automatica a 12 mesi di eventi e nonce, dichiarata sulla catena. |
 | Eventi falsi o alterati a carico di un addetto | Eventi firmati dal gateway, verificati e ancorati; prova di inclusione per il singolo evento. Un evento alterato non supera la verifica. |
-| Mancanza di trasparenza | Informativa prima dell'attivazione, integrata nella formazione; diritto di accesso ai propri eventi (art. 15). |
+| Mancanza di trasparenza | [Informativa](06-informativa.md) prima dell'attivazione, integrata nella formazione; diritto di accesso ai propri eventi (art. 15). |
 
 **Esito: superata, a condizione che le garanzie siano attuate.** Il titolare monitora le garanzie ancora "da attuare" indicate nel [registro](01-registro-trattamenti.md#stato-di-attuazione-nel-prototipo).
 
@@ -132,7 +132,7 @@ Il varco richiede una DPIA (art. 35 GDPR):
   - **7**, interessati vulnerabili: i dipendenti;
   - **8**, uso innovativo di tecnologie: blockchain e firma degli eventi su dispositivi IoT.
 
-La DPIA sarà l'ultimo documento del pacchetto. Userà i risultati dell'analisi del rischio e terrà distinti il rischio per i diritti degli addetti e il rischio per la biosicurezza, che motiva le misure.
+La [DPIA](05-dpia.md) usa i risultati dell'analisi del rischio e tiene distinti il rischio per i diritti degli addetti e il rischio per la biosicurezza, che motiva le misure.
 
 ---
 

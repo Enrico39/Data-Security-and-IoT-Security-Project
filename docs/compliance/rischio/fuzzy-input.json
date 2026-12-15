@@ -1,5 +1,5 @@
 {
-  "_descrizione": "Ingressi dell'analisi del rischio fuzzy (Lezione 10, slide sullo schema Fattibilità/Impatto). Ogni minaccia del modello delle minacce (04-modello-minacce.md) è descritta con le metriche di sfruttabilità di CVSS v3.1 e con gravità e controllabilità su scala 1-4. I valori descrivono il sistema con le misure attuali. Lo script rischio_fuzzy.py calcola fattibilità, impatto e rischio.",
+  "_descrizione": "Ingressi dell'analisi del rischio fuzzy (Lezione 10, slide sullo schema Fattibilità/Impatto). Ogni minaccia del modello delle minacce (04-modello-minacce.md) è descritta con le metriche di sfruttabilità di CVSS v3.1 e con gravità e controllabilità su scala 1-4. I valori descrivono il sistema prima del piano di trattamento del rischio della DPIA; il campo 'dopo', se presente, indica i valori che cambiano con le misure del piano attuate (motivazione in 'perche'); se manca, la minaccia non cambia. Lo script rischio_fuzzy.py calcola fattibilità, impatto e rischio, prima e dopo.",
   "metriche_cvss": {
     "_fonte": "FIRST, Common Vulnerability Scoring System v3.1: Specification Document, sezione 7.4 (valori delle metriche).",
     "V": {
@@ -159,7 +159,11 @@
       "gravita": 2,
       "controllabilita": 2,
       "fattibilita_perche": "Serve il token della dashboard.",
-      "impatto_perche": "Lesione della riservatezza di un collega; le indagini sono tracciate, gli elenchi solo abbreviati."
+      "impatto_perche": "Lesione della riservatezza di un collega; le indagini sono tracciate, gli elenchi solo abbreviati.",
+      "dopo": {
+        "controllabilita": 1,
+        "perche": "Token personali: ogni consultazione è attribuita alla persona e il token si revoca subito, senza toccare gli altri utenti (07-procedure.md, procedura 3)."
+      }
     },
     {
       "id": "M-11",
@@ -183,7 +187,11 @@
       "gravita": 3,
       "controllabilita": 2,
       "fattibilita_perche": "Basta l'account amministrativo condiviso.",
-      "impatto_perche": "Lettura dei dati e cancellazione delle tracce; registro degli amministratori con catena di hash."
+      "impatto_perche": "Lettura dei dati e cancellazione delle tracce; registro degli amministratori con catena di hash.",
+      "dopo": {
+        "controllabilita": 1,
+        "perche": "Testa del registro degli amministratori ancorata su Besu, creazioni e revoche degli utenti registrate, verifica settimanale e verifica annuale dell'operato: anche la cancellazione delle ultime voci viene rilevata (07-procedure.md, procedura 4)."
+      }
     },
     {
       "id": "M-13",
@@ -243,7 +251,12 @@
       "gravita": 3,
       "controllabilita": 3,
       "fattibilita_perche": "Un guasto del disco o un errore di un amministratore.",
-      "impatto_perche": "Senza backup il registro perso non si recupera."
+      "impatto_perche": "Senza backup il registro perso non si recupera.",
+      "dopo": {
+        "gravita": 2,
+        "controllabilita": 1,
+        "perche": "Backup cifrati giornalieri con prova mensile di ripristino verificata contro Besu: si perdono al più gli eventi successivi all'ultimo backup, e il ripristino segue una procedura collaudata (07-procedure.md, procedura 5)."
+      }
     },
     {
       "id": "M-18",

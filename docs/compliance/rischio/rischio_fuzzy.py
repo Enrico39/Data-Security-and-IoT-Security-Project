@@ -20,6 +20,10 @@ Per ogni minaccia del modello delle minacce:
 6. Il valore ottenuto è ricondotto alla scala a 8 livelli della Lezione 10, la
    stessa dell'analisi classica, per poter confrontare i due metodi.
 
+Il calcolo si fa due volte: con i valori prima del piano di trattamento del
+rischio della DPIA e con le misure del piano attuate (campo "dopo" di ogni
+minaccia, che sostituisce solo i valori che cambiano).
+
 Scelte di progetto (le slide non fissano funzioni di appartenenza e regole):
 
 - Fattibilità: quattro insiemi le cui soglie seguono la classificazione della
@@ -164,10 +168,29 @@ def inferenza(imp: float, fat: float) -> tuple[float, list[tuple[str, str, str, 
     return min(16.0, max(0.0, numeratore / denominatore)), attivate
 
 
-def analizza(dati: dict) -> list[dict]:
-    """Calcola fattibilità, impatto e rischio fuzzy di ogni minaccia."""
+#: Campi che il blocco "dopo" di una minaccia può sostituire.
+CAMPI_DOPO = ("V", "C", "P", "U", "gravita", "controllabilita")
+
+
+def con_misure(minaccia: dict) -> dict:
+    """Restituisce la minaccia con i valori del blocco "dopo", se presente."""
+    dopo = minaccia.get("dopo", {})
+    sconosciuti = set(dopo) - set(CAMPI_DOPO) - {"perche"}
+    if sconosciuti:
+        raise ValueError(f"{minaccia['id']}: campi non ammessi in 'dopo': {sorted(sconosciuti)}")
+    return {**minaccia, **{k: v for k, v in dopo.items() if k in CAMPI_DOPO}}
+
+
+def analizza(dati: dict, dopo: bool = False) -> list[dict]:
+    """Calcola fattibilità, impatto e rischio fuzzy di ogni minaccia.
+
+    Args:
+        dati: contenuto di fuzzy-input.json.
+        dopo: se vero, usa i valori con le misure del piano di trattamento attuate.
+    """
     risultati = []
-    for m in dati["minacce"]:
+    for originale in dati["minacce"]:
+        m = con_misure(originale) if dopo else originale
         fat = fattibilita(m, dati["metriche_cvss"])
         imp = impatto(m)
         rischio, attivate = inferenza(imp, fat)
@@ -204,26 +227,43 @@ def verifica_monotonia() -> list[str]:
     return violazioni
 
 
-def tabella_markdown(risultati: list[dict]) -> str:
-    """Rende i risultati come tabella Markdown, con le regole attivate."""
+def tabella_markdown(dati: dict) -> str:
+    """Rende i risultati prima e dopo il piano di trattamento, con le regole attivate."""
+    prima = analizza(dati)
+    dopo = {r["id"]: r for r in analizza(dati, dopo=True)}
     righe = [
         "# Risultati dell'analisi del rischio fuzzy",
         "",
         "Generato da `rischio_fuzzy.py` a partire da `fuzzy-input.json`. Non modificare a mano: "
         "cambiare gli ingressi e rilanciare lo script.",
         "",
-        "| Minaccia | Metriche CVSS | Fattibilità | Impatto | Rischio | Livello |",
-        "|---|---|---|---|---|---|",
+        "Le minacce sono ordinate per rischio prima del piano di trattamento. Le colonne \"dopo\" "
+        "differiscono solo per le minacce su cui agiscono le misure del piano.",
+        "",
+        "| Minaccia | Metriche CVSS | Fattibilità | Impatto prima | Rischio prima | Impatto dopo | Rischio dopo |",
+        "|---|---|---|---|---|---|---|",
     ]
-    for r in sorted(risultati, key=lambda r: -r["rischio"]):
+    for r in sorted(prima, key=lambda r: -r["rischio"]):
+        d = dopo[r["id"]]
         righe.append(
             f"| {r['id']} — {r['nome']} | {r['vettore']} | {r['fattibilita']:.3f} | {r['impatto']:.1f} | "
-            f"{r['rischio']:.2f} | {r['livello']} (fascia {r['fascia']}) |"
+            f"{r['rischio']:.2f} {r['livello']} (fascia {r['fascia']}) | {d['impatto']:.1f} | "
+            f"{d['rischio']:.2f} {d['livello']} (fascia {d['fascia']}) |"
         )
-    righe += ["", "## Regole attivate", ""]
-    for r in risultati:
+    righe += ["", "## Minacce su cui agisce il piano di trattamento", ""]
+    for m in dati["minacce"]:
+        if "dopo" in m:
+            cambi = ", ".join(f"{k} {m[k]} → {v}" for k, v in m["dopo"].items() if k in CAMPI_DOPO)
+            righe.append(f"- **{m['id']}** ({cambi}): {m['dopo']['perche']}")
+    righe += ["", "## Regole attivate (prima del piano di trattamento)", ""]
+    for r in prima:
         regole = "; ".join(f"{i} e {f} → {u} ({g:.2f})" for i, f, u, g in r["regole"])
         righe.append(f"- **{r['id']}**: {regole}")
+    righe += ["", "## Regole attivate con le misure attuate (solo minacce cambiate)", ""]
+    for m in dati["minacce"]:
+        if "dopo" in m:
+            regole = "; ".join(f"{i} e {f} → {u} ({g:.2f})" for i, f, u, g in dopo[m["id"]]["regole"])
+            righe.append(f"- **{m['id']}**: {regole}")
     return "\n".join(righe) + "\n"
 
 
@@ -246,7 +286,7 @@ def main() -> None:
         return
 
     dati = json.loads(args.input.read_text(encoding="utf-8"))
-    testo = tabella_markdown(analizza(dati))
+    testo = tabella_markdown(dati)
     print(testo)
     if args.scrivi:
         uscita = QUI / "risultati-fuzzy.md"
