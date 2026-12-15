@@ -51,7 +51,7 @@ L'ultima sezione riassume le misure per dominio di controllo ISO/IEC 27001, come
 | **Controllo di sequenza e replay.** Deduplica su `(gateway_id, seq)`; rifiuto degli eventi già confermati e poi cancellati. | `backend/src/ingest.js` | Attuata |
 | **Ancoraggio su blockchain permissioned.** I lotti per finestra temporale sono ancorati su Hyperledger Besu (QBFT, permissioning degli account); ogni evento ha una prova di inclusione Merkle (RFC 6962) verificabile, e la cancellazione di un lotto dal database diventa rilevabile. | `backend/src/anchor/`, `blockchain/` | Attuata |
 | **Policy firmate.** Le policy di accesso sono firmate dal backend (ES256) e verificate dal gateway, con protezione dal ritorno a versioni precedenti e scadenza. | `backend/src/policy-signer.js`, `gateway/policy.py` | Attuata |
-| **Registro degli accessi degli amministratori con catena di hash.** Modificare, togliere o riordinare una voce spezza la catena. | `backend/src/admin-log.js` | Parziale: la cancellazione delle ultime voci è rilevabile solo se l'ultimo hash è annotato altrove |
+| **Registro degli accessi degli amministratori con catena di hash.** Modificare, togliere o riordinare una voce spezza la catena, anche all'inizio del registro. Raccolta periodica in un processo separato dal backend (che non ha accesso a Docker); conservazione 12 mesi con cancellazione automatica. | `backend/src/admin-log.js`, `backend/scripts/admin-access-log.js` | Parziale: la cancellazione delle ultime voci è rilevabile solo se l'ultimo hash è annotato altrove |
 
 ### Autenticazione degli addetti
 

@@ -9,7 +9,9 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 
-import { GENESIS, chainEntries, healthcheckCommand, parseDockerEvent, parseMongoLine, verifyChain } from '../src/admin-log.js';
+import {
+  GENESIS, GENESIS_CHECKPOINT, chainEntries, healthcheckCommand, parseDockerEvent, parseMongoLine, pruneBefore, verifyChain,
+} from '../src/admin-log.js';
 
 const hashRaw = (s) => createHash('sha256').update(s).digest('hex');
 
@@ -93,5 +95,54 @@ describe('registro degli accessi degli amministratori', () => {
 
     assert.equal(verifyChain([chain[0], chain[2]]).ok, false);
     assert.equal(verifyChain([chain[1], chain[0], chain[2]]).ok, false);
+  });
+
+  /** Catena di prova con un accesso al giorno, dal 1° al 5 dicembre. */
+  function fiveDays() {
+    const lines = [1, 2, 3, 4, 5].map((d) => mongoAuth(5286306, 'root', `2026-12-0${d}T10:00:00.000+00:00`));
+    return chainEntries(lines.map((l) => parseMongoLine(l, 'app_user', hashRaw)), null);
+  }
+
+  it('rileva la cancellazione delle prime voci', () => {
+    const chain = fiveDays();
+    const r = verifyChain(chain.slice(2));
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, 'numerazione non consecutiva');
+  });
+
+  it('cancella le voci scadute e verifica dal nuovo punto di partenza', () => {
+    const chain = fiveDays();
+    const pruned = pruneBefore(chain, '2026-12-03T00:00:00.000Z', GENESIS_CHECKPOINT);
+    assert.equal(pruned.removed, 2);
+    assert.deepEqual(pruned.checkpoint, { seq: 2, hash: chain[1].hash });
+    assert.deepEqual(pruned.kept.map((r) => r.seq), [3, 4, 5]);
+    const r = verifyChain(pruned.kept, pruned.checkpoint);
+    assert.equal(r.ok, true);
+    assert.equal(r.lastSeq, 5);
+
+    // Le voci successive si collegano normalmente alla catena accorciata.
+    const next = chainEntries([parseMongoLine(mongoAuth(5286306, 'root', '2026-12-06T10:00:00.000+00:00'), 'app_user', hashRaw)], pruned.kept.at(-1));
+    assert.equal(verifyChain([...pruned.kept, ...next], pruned.checkpoint).ok, true);
+
+    // Togliere una voce in più rispetto al punto di partenza viene rilevato.
+    assert.equal(verifyChain(pruned.kept.slice(1), pruned.checkpoint).ok, false);
+  });
+
+  it('non cancella nulla se nessuna voce è scaduta, e si ferma alla prima voce recente', () => {
+    const chain = fiveDays();
+    assert.equal(pruneBefore(chain, '2026-11-01T00:00:00.000Z', GENESIS_CHECKPOINT).removed, 0);
+    // Una voce vecchia dopo una recente non viene tolta: si toglie solo un prefisso.
+    const mixed = [chain[0], { ...chain[1], at: '2027-01-01T00:00:00.000Z' }, chain[2]];
+    assert.equal(pruneBefore(mixed, '2026-12-10T00:00:00.000Z', GENESIS_CHECKPOINT).removed, 1);
+  });
+
+  it('dopo una cancellazione totale si riparte dal punto di partenza', () => {
+    const chain = fiveDays();
+    const pruned = pruneBefore(chain, '2027-01-01T00:00:00.000Z', GENESIS_CHECKPOINT);
+    assert.equal(pruned.kept.length, 0);
+    assert.deepEqual(verifyChain([], pruned.checkpoint), { ok: true, count: 0, lastSeq: 5, lastHash: chain[4].hash });
+    const next = chainEntries([parseMongoLine(mongoAuth(5286306, 'root', '2027-01-02T10:00:00.000+00:00'), 'app_user', hashRaw)], pruned.checkpoint);
+    assert.equal(next[0].seq, 6);
+    assert.equal(verifyChain(next, pruned.checkpoint).ok, true);
   });
 });

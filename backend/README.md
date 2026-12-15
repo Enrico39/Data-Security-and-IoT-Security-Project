@@ -89,19 +89,23 @@ Il provvedimento del Garante del 27 novembre 2008 chiede di registrare gli acces
 Ogni voce contiene l'hash della precedente (catena di hash, calcolata sulla forma canonica RFC 8785): modificare, togliere o riordinare una voce spezza la catena.
 
 ```bash
-npm run admin-log                 # raccoglie i nuovi accessi
+npm run admin-log                 # raccoglie i nuovi accessi e cancella quelli scaduti
+npm run admin-log -- --watch      # ripete la raccolta ogni 15 minuti (--watch 5: ogni 5)
 npm run admin-log -- --verify     # verifica la catena e stampa l'ultimo hash
 npm run admin-log -- --show 20    # mostra le ultime 20 voci
 ```
 
 Il registro sta in `infra/admin-log/access.jsonl`, escluso da Git e con permessi `0600`.
 
+- **Raccolta automatica.** Docker conserva i log di un container finché il container esiste e solo gli eventi recenti, quindi la raccolta va ripetuta spesso. Durante una sessione di lavoro basta lasciare `npm run admin-log -- --watch` aperto in un terminale; su un server si usa cron (`*/15 * * * * cd <percorso>/backend && npm run admin-log`). Due raccolte contemporanee non sono possibili: la seconda salta il giro.
+- **Processo separato dal backend.** Leggere log ed eventi di Docker richiede l'accesso a Docker, che equivale a pieni poteri sulla macchina. Il backend, che riceve dati dalla rete, non lo ha: la raccolta è un processo a parte, avviato dall'amministratore.
+- **Conservazione.** Ogni raccolta cancella le voci più vecchie di `ADMIN_LOG_RETENTION_DAYS` giorni (predefinito 365, come il resto dei dati; lo script rifiuta valori sotto i 183 giorni, i sei mesi minimi del provvedimento). Del tratto cancellato si conservano numero e hash dell'ultima voce (`state.json`): la verifica controlla che il registro riparta esattamente da lì, quindi anche la cancellazione indebita delle prime voci viene rilevata.
+- **Raccolta solo su catena integra.** Prima di aggiungere voci la raccolta verifica la catena; se è alterata si ferma, invece di allungare un registro manomesso.
+
 Limiti, da tenere presenti:
 
-- **Raccolta periodica.** Docker conserva i log di un container finché il container esiste e solo gli eventi recenti: la raccolta va lanciata a ogni sessione di lavoro e, su un server, ogni 15 minuti con cron (`*/15 * * * * cd <percorso>/backend && npm run admin-log`).
-- **Fine della catena.** La catena rileva modifiche all'interno, ma non la cancellazione delle ultime voci. Per questo l'ultimo hash stampato va annotato periodicamente fuori dal PC, per esempio dal DPO.
-- **Account, non persona.** Il registro riporta l'account usato (`root`), non chi lo ha usato: in un sistema reale ogni amministratore avrebbe un account proprio, come chiede il provvedimento.
-- **Conservazione.** Almeno sei mesi, come da provvedimento; la cancellazione delle voci più vecchie non è automatica.
+- **Fine della catena.** La catena rileva modifiche all'interno e all'inizio, ma non la cancellazione delle ultime voci. Per questo l'ultimo hash stampato va annotato periodicamente fuori dal PC, per esempio dal DPO.
+- **Account, non persona.** Il registro riporta l'account usato (`root`), non chi lo ha usato. Nello scenario l'amministratore è designato individualmente e custodisce la password di `root`: l'attribuzione alla persona è una misura organizzativa.
 
 ## Backup cifrati e ripristino
 

@@ -117,7 +117,7 @@ Le misure tecniche e organizzative saranno descritte in dettaglio nel documento 
 | Rilevazione di PIN errati ripetuti | Implementata nel backend (`backend/src/alerts.js`); gli allarmi si chiudono dalla dashboard con una motivazione |
 | Cancellazione delle credenziali 12 mesi dopo la revoca | Da implementare: oggi la revoca disattiva l'addetto ma non lo cancella |
 | Conservazione oltre i 12 mesi per incidenti (blocchi di conservazione) | Implementata (`backend/src/anchor/retention.js`, `backend/src/api.js`, scheda "Conservazioni" della dashboard) |
-| Registro degli accessi degli amministratori di sistema | Implementato (`backend/src/admin-log.js`, `npm run admin-log`); registra l'account, non la persona, e va raccolto periodicamente |
+| Registro degli accessi degli amministratori di sistema | Implementato (`backend/src/admin-log.js`, `npm run admin-log`); raccolta periodica (`--watch` o cron), conservazione 12 mesi con cancellazione automatica; registra l'account, non la persona |
 | Informativa ai lavoratori | Da redigere |
 
 ---

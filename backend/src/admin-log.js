@@ -162,16 +162,29 @@ export function chainEntries(entries, last) {
 }
 
 /**
- * Verifica la catena: numerazione consecutiva, collegamento di ogni voce
- * alla precedente e hash di ogni voce.
+ * Punto di partenza della catena: la voce dopo cui inizia il file. All'inizio
+ * è la genesi; dopo una cancellazione a scadenza è l'ultima voce cancellata,
+ * di cui si conservano solo numero e hash.
+ * @typedef {{ seq: number, hash: string }} Checkpoint
+ */
+
+/** Punto di partenza di un registro mai potato. */
+export const GENESIS_CHECKPOINT = Object.freeze({ seq: 0, hash: GENESIS });
+
+/**
+ * Verifica la catena: la prima voce deve seguire il punto di partenza, e
+ * ogni voce deve avere numerazione consecutiva, collegamento alla precedente
+ * e hash corretto. Così si rileva anche la cancellazione delle prime voci,
+ * non solo di quelle in mezzo.
  *
  * @param {object[]} records - Voci del registro, nell'ordine del file.
- * @returns {{ ok: true, count: number, lastHash: string } | { ok: false, at: number, reason: string }}
+ * @param {Checkpoint} [checkpoint] - Punto di partenza (predefinito: la genesi).
+ * @returns {{ ok: true, count: number, lastSeq: number, lastHash: string } | { ok: false, at: number, reason: string }}
  *   Esito; in caso di errore, numero di riga (da 1) e motivo.
  */
-export function verifyChain(records) {
-  let prev = records.length > 0 ? records[0].prev : GENESIS;
-  let seq = records.length > 0 ? records[0].seq - 1 : 0;
+export function verifyChain(records, checkpoint = GENESIS_CHECKPOINT) {
+  let prev = checkpoint.hash;
+  let seq = checkpoint.seq;
   for (let i = 0; i < records.length; i += 1) {
     const r = records[i];
     if (r.seq !== seq + 1) return { ok: false, at: i + 1, reason: 'numerazione non consecutiva' };
@@ -181,5 +194,24 @@ export function verifyChain(records) {
     prev = hash;
     seq = r.seq;
   }
-  return { ok: true, count: records.length, lastHash: prev };
+  return { ok: true, count: records.length, lastSeq: seq, lastHash: prev };
+}
+
+/**
+ * Cancellazione a scadenza: toglie dall'inizio del registro le voci più
+ * vecchie di `cutoff`. Si toglie solo un prefisso, fermandosi alla prima
+ * voce non scaduta, così la catena delle voci rimaste resta intatta e
+ * verificabile a partire dal nuovo punto di partenza.
+ *
+ * @param {object[]} records - Voci del registro, nell'ordine del file.
+ * @param {string} cutoff - Istante ISO 8601: si tolgono le voci con `at` precedente.
+ * @param {Checkpoint} checkpoint - Punto di partenza attuale.
+ * @returns {{ kept: object[], removed: number, checkpoint: Checkpoint }}
+ */
+export function pruneBefore(records, cutoff, checkpoint) {
+  let n = 0;
+  while (n < records.length && records[n].at < cutoff) n += 1;
+  if (n === 0) return { kept: records, removed: 0, checkpoint };
+  const last = records[n - 1];
+  return { kept: records.slice(n), removed: n, checkpoint: { seq: last.seq, hash: last.hash } };
 }
