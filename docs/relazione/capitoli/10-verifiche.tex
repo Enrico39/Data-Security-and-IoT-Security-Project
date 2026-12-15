@@ -1,0 +1,35 @@
+\chapter{Verifiche}
+\label{cap:verifiche}
+
+Ogni componente della parte server è coperto da test automatici, che si eseguono senza hardware e senza servizi esterni, e da prove con i servizi reali. Le verifiche sono riproducibili da qualunque componente del gruppo con i comandi indicati nei README.
+
+\section{Test automatici}
+
+\begin{table}[ht]
+\centering
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+Insieme di test & Che cosa verifica \\
+\midrule
+Backend (\file{npm test}) & Schema e firma degli eventi, duplicati, conflitti e ripetizioni; albero di Merkle e prove di inclusione; ancoraggio con ripresa dopo errori e interruzioni; cancellazione a scadenza e blocchi di conservazione; allarmi; API con utenti nominativi, revoca immediata, indagini, diritto di accesso riservato al DPO; registro degli amministratori con catena, conservazione e ancoraggio; cifratura e ripristino delle copie, con rilevazione di file alterati e chiavi sbagliate \\
+Backend con MongoDB (\file{npm run test:mongo}) & Le stesse regole sull'archivio reale, in un database temporaneo eliminato alla fine \\
+Contratti (\file{npx hardhat test}) & Ruoli, sequenza dei lotti e delle teste, finestre, commitment duplicati, cancellazioni, finalità, rifiuto di ether \\
+Vettori di prova & Interoperabilità della firma fra gateway (Python) e backend (Node.js) su eventi validi e alterati \\
+Analisi del rischio (\file{rischio_fuzzy.py --verifica}) & Monotonia del sistema fuzzy \\
+\bottomrule
+\end{tabularx}
+\caption{Insiemi di test.}
+\label{tab:test}
+\end{table}
+
+I test usano un registro simulato con le stesse regole dei contratti, che permette di provare guasti di rete e interruzioni del processo nei punti critici, per esempio fra l'invio di una transazione e la sua conferma.
+
+\section{Prove con i servizi reali}
+
+\begin{itemize}
+  \item \textbf{Catena completa su hardware.} Badge e PIN sul terminale, gateway su Raspberry Pi, broker, backend, MongoDB e Besu: accessi validi e negati, funzionamento offline con invio al ritorno della rete, ancoraggio dei lotti, prova di inclusione, rifiuto di un evento alterato.
+  \item \textbf{Canale mTLS.} Connessione rifiutata senza certificato; nel container del broker sono presenti solo i tre file previsti.
+  \item \textbf{Copie di sicurezza.} Creazione, prova di ripristino con confronto dei commitment su Besu, riconoscimento dei lotti cancellati dopo la data della copia.
+  \item \textbf{Registro degli amministratori.} Raccolta automatica, registrazione di accessi a MongoDB, comandi nei container e modifiche agli utenti; ancoraggio su Besu; rilevazione della cancellazione delle ultime voci e del ripristino di uno stato vecchio.
+  \item \textbf{Dashboard.} Accesso con token personali, rifiuto del token unico dopo la creazione del primo utente, revoca immediata con uscita automatica dalla sessione, attribuzione delle azioni alla persona, estrazione per il diritto di accesso.
+\end{itemize}

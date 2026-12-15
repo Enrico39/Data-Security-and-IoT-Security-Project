@@ -1,0 +1,69 @@
+\chapter{Registro su blockchain}
+\label{cap:blockchain}
+
+La firma del gateway garantisce che un evento non sia stato alterato, ma non impedisce a chi controlla il database di cancellarlo o di sostituire l'intero registro. Per rendere il registro \textbf{inalterabile in modo dimostrabile}, il backend registra su una blockchain una prova di ogni lotto di eventi, secondo il modello ``dati off-chain, prove on-chain'': i dati restano nel database del titolare, sulla catena vanno solo impronte non ricollegabili alle persone.
+
+\section{Rete Besu permissioned}
+
+La rete è Hyperledger Besu~\cite{besu} con consenso QBFT, gestita dal titolare in Italia. Nel prototipo ha un solo nodo validatore. La rete è \textbf{permissioned}:
+\begin{itemize}
+  \item solo due account possono inviare transazioni: l'amministratore dei contratti e il publisher usato dal backend; il nodo rifiuta tutte le altre;
+  \item la scoperta di altri nodi è disattivata e la porta P2P non è pubblicata;
+  \item l'interfaccia JSON-RPC espone solo le API di lettura e di invio delle transazioni (\file{ETH}, \file{NET}, \file{WEB3}, \file{QBFT}), senza quelle di amministrazione del nodo, ed è raggiungibile solo dal server.
+\end{itemize}
+Il prezzo del gas è zero: in una rete privata il gas non ha valore economico e serve solo a limitare il calcolo delle transazioni.
+
+\section{Lotti, albero di Merkle e commitment}
+
+Il backend raggruppa gli eventi per \textbf{finestre temporali} di durata fissa, fissata nel contratto all'installazione (un'ora in esercizio, un minuto nelle dimostrazioni). La finestra di un evento dipende dall'istante di ricezione nel backend, non da quello dell'evento: un evento rimasto nella coda offline entra nella finestra in cui arriva. Per ogni finestra chiusa il backend registra un lotto, \textbf{anche se vuoto}: così dalla catena non si ricava nemmeno se in una certa ora qualcuno è passato dal varco.
+
+Con gli eventi del lotto, ordinati per gateway e numero progressivo, il backend costruisce un albero di Merkle con separazione di dominio come in RFC~6962~\cite{rfc6962}:
+\begin{align*}
+  \text{foglia} &= \mathrm{SHA\text{-}256}(\mathtt{0x00} \parallel \mathrm{canonico}(\text{evento firmato}))\\
+  \text{nodo} &= \mathrm{SHA\text{-}256}(\mathtt{0x01} \parallel \text{sinistro} \parallel \text{destro})
+\end{align*}
+Poi genera un \textbf{nonce} casuale di 32 byte, che conserva solo nel proprio database, e calcola il commitment:
+\[
+  c = \mathrm{SHA\text{-}256}(\mathtt{0x02} \parallel \text{nonce} \parallel \text{radice} \parallel \text{numero di eventi} \parallel \text{finestra})
+\]
+Sulla catena vanno solo il commitment e l'indice della finestra. I byte iniziali diversi separano foglie, nodi e commitment, così un valore di un tipo non può essere spacciato per un altro. Il numero di eventi è dentro il commitment e non compare in chiaro. Senza il nonce il commitment non è ricollegabile agli eventi, nemmeno da chi ne possiede una copia: quando alla scadenza il nonce viene cancellato (sezione~\ref{sec:conservazione}), il commitment diventa una traccia tecnica priva di capacità identificativa.
+
+\section{Il contratto AuditAnchor}
+
+Il contratto, scritto in Solidity 0.8.34, usa \file{AccessControl} di OpenZeppelin~\cite{openzeppelin} e segue i pattern di sicurezza visti a lezione: \emph{Access Restriction} (ogni funzione di scrittura richiede un ruolo) e \emph{Guard Check} (tutti i controlli precedono le scritture). Non riceve ether e non chiama altri contratti, quindi non è esposto a rientranza.
+
+\begin{table}[ht]
+\centering
+\begin{tabularx}{\textwidth}{@{}llL@{}}
+\toprule
+Funzione & Chi può chiamarla & Effetto \\
+\midrule
+\file{anchorBatch} & publisher & Registra il commitment di una finestra chiusa \\
+\file{eraseBatch} & publisher & Dichiara cancellati gli eventi del lotto \\
+\file{notifyAccess} & publisher & Registra una consultazione con finalità e ruolo \\
+\file{setPurpose} & amministratore & Ammette o ritira una finalità di consultazione \\
+\file{getBatch}, \file{findCommitment} & chiunque sulla rete & Lettura \\
+\bottomrule
+\end{tabularx}
+\caption{Funzioni del contratto \texttt{AuditAnchor}.}
+\label{tab:auditanchor}
+\end{table}
+
+I lotti hanno identificativi consecutivi e finestre crescenti e già chiuse; un commitment non si registra due volte e un lotto si cancella una sola volta. Chi chiama indica l'identificativo atteso, così un nuovo invio dopo un errore di rete non crea doppioni: il backend, alla ripartenza, confronta il proprio stato con quello del contratto e completa i lotti rimasti in sospeso.
+
+\section{Prova di inclusione di un singolo evento}
+
+Per dimostrare che un evento è quello originale non serve mostrare tutto il lotto. Il backend fornisce la \textbf{prova di inclusione}: gli hash fratelli lungo il cammino dalla foglia alla radice, insieme a nonce, numero di eventi e finestra. Chi la riceve ricalcola foglia, radice e commitment e li confronta con il valore registrato sul contratto, senza vedere gli altri eventi del lotto. Un evento alterato anche in un solo carattere produce un commitment diverso e viene respinto. La dimostrazione si esegue dalla dashboard o con \file{npm run prove}.
+
+\section{Registro delle consultazioni sulla catena}
+
+Ogni consultazione dei dati di un lotto dalla dashboard viene notificata sul contratto con \file{notifyAccess}, \textbf{prima} che i dati vengano mostrati: se la notifica fallisce, i dati non vengono restituiti. La notifica contiene il lotto, la finalità e il ruolo di chi consulta, mai l'identità della persona né la motivazione, che è testo libero e resta nel database. Le finalità ammesse sono solo quelle del registro dei trattamenti, abilitate dall'amministratore del contratto:
+\begin{itemize}
+  \item \file{AUDIT_SICUREZZA}, per le indagini su incidenti e le verifiche delle prove;
+  \item \file{DIRITTO_ACCESSO}, per le risposte alle richieste di accesso degli addetti (sezione~\ref{sec:accesso}).
+\end{itemize}
+Una consultazione di un lotto già cancellato non è rifiutata ma registrata come anomalia, così resta visibile.
+
+\section{Il contratto AdminLogAnchor}
+
+Un secondo contratto, separato da \file{AuditAnchor} e facoltativo, ancora la testa del registro degli accessi degli amministratori di sistema (sezione~\ref{sec:adminlog}). Le teste hanno indici consecutivi, non si modificano né si cancellano, e uno stesso commitment non si registra due volte. Anche qui sulla catena va solo un commitment con nonce segreto, con byte iniziale \file{0x03} per distinguerlo dai commitment dei lotti.

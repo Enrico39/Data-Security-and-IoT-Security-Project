@@ -1,0 +1,52 @@
+\chapter{Broker MQTT e canale sicuro}
+\label{cap:broker}
+
+Il gateway e il backend non si parlano direttamente: comunicano attraverso un broker MQTT~\cite{mqtt}, Eclipse Mosquitto, in esecuzione in un container Docker sul server. Il broker disaccoppia i due lati: il gateway pubblica gli eventi anche se il backend è momentaneamente fermo, e il backend li riceve alla ripartenza.
+
+\section{Topic, qualità del servizio e conferme}
+
+Ogni gateway usa tre topic, tutti con qualità del servizio 1 (consegna almeno una volta):
+
+\begin{table}[ht]
+\centering
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{5.2cm}llL@{}}
+\toprule
+Topic & Pubblica & Legge & Contenuto \\
+\midrule
+\file{ac/v1/<gateway>/events} & gateway & backend & Eventi firmati \\
+\file{ac/v1/<gateway>/ack} & backend & gateway & Conferma \file{acked_up_to} (messaggio conservato dal broker) \\
+\file{ac/v1/<gateway>/policy} & backend & gateway & Policy firmata (messaggio conservato dal broker) \\
+\bottomrule
+\end{tabularx}
+\caption{Topic MQTT.}
+\label{tab:topic}
+\end{table}
+
+La conferma del protocollo MQTT attesta solo che il \emph{broker} ha ricevuto il messaggio, non che il backend l'abbia verificato e salvato. Per questo la conferma è applicativa: dopo aver verificato e salvato gli eventi, il backend pubblica il numero progressivo più alto fino al quale li ha ricevuti tutti, senza buchi. Solo allora il gateway li toglie dalla propria coda; alla riconnessione ritrasmette, in ordine, quelli non ancora confermati. Così nessun evento si perde, né per un guasto della rete né per un riavvio del backend.
+
+\section{Autenticazione reciproca con TLS 1.3}
+
+I gateway raggiungono il broker attraverso la rete locale, quindi il canale va protetto. Il broker espone ai gateway solo la porta 8883, con TLS~1.3~\cite{rfc8446} e \textbf{autenticazione reciproca} (mTLS):
+\begin{itemize}
+  \item il broker presenta un certificato firmato dalla CA del progetto, valido per i nomi e gli indirizzi con cui i gateway lo raggiungono;
+  \item ogni client deve presentare a sua volta un certificato della stessa CA (\file{require_certificate true}); senza, la connessione è rifiutata prima di qualsiasi scambio MQTT;
+  \item l'identità MQTT del client è il nome comune (CN) del suo certificato (\file{use_identity_as_username true}), cioè il \file{gateway_id}: un gateway non può presentarsi con l'identità di un altro.
+\end{itemize}
+
+Tutte le chiavi sono su curva P-256, generate da uno script del progetto (\file{scripts/setup-mtls.sh}) su ogni installazione: nessuna chiave è nel repository.
+
+\paragraph{Separazione delle chiavi.} La chiave privata della CA serve solo a firmare i certificati. Per questo sta in una cartella separata con permessi \file{0700}, non viene mai montata in un container e non viene mai copiata sul Raspberry Pi. Nel container del broker vengono montati soltanto il certificato della CA, il certificato e la chiave del broker. Una compromissione del broker non espone quindi né la chiave della CA né le chiavi private di backend e gateway, secondo il principio di separazione delle chiavi di NIST SP~800-57~\cite{sp80057}.
+
+\section{Permessi per topic}
+
+Il broker non accetta client anonimi. Un file di controllo degli accessi (ACL) stabilisce che cosa può fare ciascuno:
+\begin{itemize}
+  \item il \textbf{backend} legge gli eventi di tutti i gateway e scrive conferme e policy;
+  \item ogni \textbf{gateway}, riconosciuto dal proprio identificativo, può solo pubblicare i propri eventi e leggere le proprie conferme e la propria policy.
+\end{itemize}
+
+Un gateway compromesso non può quindi né leggere gli eventi degli altri gateway, né pubblicare a loro nome, né falsificare una policy. Anche se riuscisse a pubblicare su un topic altrui, il backend scarterebbe l'evento, perché il \file{gateway_id} nell'evento deve coincidere con quello del topic e la firma deve essere della chiave registrata per quel gateway.
+
+\section{Esposizione dei servizi}
+
+Gli altri servizi del server sono pubblicati solo sull'interfaccia locale \file{127.0.0.1} e non sono raggiungibili da altri computer: il listener MQTT con nome utente e password usato dal backend, MongoDB, il nodo Besu e l'API della dashboard. L'unica porta aperta sulla rete locale è la 8883 del broker, protetta da mTLS. Le versioni delle immagini Docker sono fissate, senza usare \file{latest}, così un aggiornamento non entra senza essere verificato.

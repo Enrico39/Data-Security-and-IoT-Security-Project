@@ -1,0 +1,32 @@
+% Capitolo comune: da rivedere insieme.
+\chapter{Architettura}
+\label{cap:architettura}
+
+Il sistema è diviso in tre livelli, ciascuno con una responsabilità precisa e con proprie chiavi.
+
+\begin{table}[ht]
+\centering
+\begin{tabularx}{\textwidth}{@{}lLL@{}}
+\toprule
+Livello & Componenti & Responsabilità \\
+\midrule
+Porta & Terminale Arduino Uno (lettore RC522, tastierino, display); gateway Raspberry Pi; LED che simula la serratura & Verifica di badge, PIN, ruolo e turno; decisione di apertura anche senza rete; firma degli eventi; coda locale persistente \\
+Server & Broker MQTT Mosquitto; backend Node.js; MongoDB; dashboard React & Ricezione e verifica degli eventi; archiviazione; allarmi; conservazione; consultazione controllata \\
+Registro & Rete Hyperledger Besu permissioned con contratti \file{AuditAnchor} e \file{AdminLogAnchor} & Prova di integrità dei lotti di eventi e del registro degli amministratori; traccia delle consultazioni \\
+\bottomrule
+\end{tabularx}
+\caption{Livelli dell'architettura.}
+\label{tab:livelli}
+\end{table}
+
+Il percorso di un evento è il seguente:
+\begin{enumerate}
+  \item l'addetto avvicina il badge e digita il PIN; il terminale li trasmette al gateway sul collegamento seriale locale;
+  \item il gateway verifica i due fattori e la policy, decide, comanda il LED e produce un evento firmato con ECDSA P-256, che conserva in una coda locale;
+  \item il gateway pubblica l'evento sul broker MQTT, su un canale TLS~1.3 con autenticazione reciproca;
+  \item il backend verifica schema, mittente e firma, rifiuta duplicati e ripetizioni, salva l'evento e invia al gateway la conferma, che gli permette di svuotare la coda;
+  \item a ogni finestra temporale chiusa il backend calcola la radice di Merkle degli eventi ricevuti e ne registra su Besu solo un commitment con nonce segreto;
+  \item alla scadenza dei 12 mesi di conservazione il backend cancella eventi e nonce e dichiara la cancellazione sul contratto.
+\end{enumerate}
+
+Nel verso opposto, il backend firma la policy (addetti attivi, ruoli e turni) e la pubblica al gateway, che la applica solo se la firma è valida e la versione è più recente.

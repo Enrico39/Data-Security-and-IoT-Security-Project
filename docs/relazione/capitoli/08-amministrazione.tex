@@ -1,0 +1,48 @@
+\chapter{Amministrazione sicura}
+\label{cap:amministrazione}
+
+Chi amministra i server può leggere il database, cambiare la configurazione e possiede le chiavi. Le misure di questo capitolo rendono il suo operato tracciabile e permettono di recuperare i dati dopo un guasto.
+
+\section{Registro degli accessi degli amministratori}
+\label{sec:adminlog}
+
+Il provvedimento del Garante sugli amministratori di sistema~\cite{garante-ads} chiede di registrarne gli accessi, con registrazioni complete, inalterabili, verificabili e conservate almeno sei mesi. MongoDB Community non ha il registro di audit della versione Enterprise, quindi uno script del progetto (\file{scripts/admin-access-log.js}) raccoglie gli accessi da tre fonti:
+\begin{itemize}
+  \item il log di MongoDB: autenticazioni riuscite e fallite degli utenti diversi da quello applicativo;
+  \item gli eventi di Docker: i comandi eseguiti dentro i container, di cui si registra solo il programma, mai gli argomenti, che potrebbero contenere password. I controlli di salute automatici di Docker vengono riconosciuti e scartati;
+  \item le creazioni e revoche degli utenti della dashboard.
+\end{itemize}
+
+\paragraph{Catena di hash.} Ogni voce contiene l'hash della precedente. Modificare, togliere o riordinare una voce, anche all'inizio del registro, spezza la catena, e la verifica lo rileva. La raccolta verifica la catena prima di aggiungere voci: se è alterata si ferma, invece di allungare un registro manomesso.
+
+\paragraph{Raccolta separata dal backend.} Leggere log ed eventi di Docker richiede l'accesso a Docker, che equivale a pieni poteri sulla macchina. Il backend, che riceve dati dalla rete, non ha questo accesso: la raccolta è un processo a parte, avviato dall'amministratore ogni 15 minuti, e due raccolte contemporanee non sono possibili.
+
+\paragraph{Conservazione.} Le voci si conservano 12 mesi, come gli altri dati, e lo script rifiuta periodi inferiori ai sei mesi minimi del provvedimento. Del tratto cancellato si conservano numero e hash dell'ultima voce, da cui la catena riparte: anche la cancellazione indebita delle prime voci viene rilevata.
+
+\paragraph{Ancoraggio su Besu.} La catena da sola non rileva la cancellazione delle \emph{ultime} voci: chi le togliesse lascerebbe una catena più corta ma valida. Per questo, dopo ogni raccolta con voci nuove, la testa del registro viene registrata sul contratto \file{AdminLogAnchor} come commitment
+\[
+  c = \mathrm{SHA\text{-}256}(\mathtt{0x03} \parallel \text{nonce} \parallel \text{numero della voce} \parallel \text{hash della voce})
+\]
+con un nonce segreto che resta sul server. La verifica controlla che le teste sulla catena e quelle annotate localmente coincidano e che ogni testa si ricalcoli dal registro: segnala voci ancorate cancellate, uno stato locale perso o sostituito e voci recenti spacciate per scadute. Se Besu non risponde, la raccolta salva comunque le voci e ancora la testa al giro successivo, inviando di nuovo la stessa testa, così una transazione arrivata in ritardo non crea doppioni. Restano protette solo dalla catena le voci dell'ultimo intervallo di raccolta.
+
+\section{Copie di sicurezza cifrate}
+
+L'art.~32 del GDPR chiede di poter ripristinare tempestivamente i dati dopo un incidente. Uno script (\file{npm run backup}) salva in un unico file tutte le collezioni del database e i segreti del backend (configurazione, chiave della CA, chiave della policy, utenti della dashboard, registro degli amministratori, chiave e configurazione del nodo Besu).
+
+\paragraph{Cifratura a chiave pubblica.} Ogni copia è cifrata per una chiave pubblica di backup, con soli algoritmi approvati dal NIST:
+\begin{itemize}
+  \item accordo di chiave ECDH su P-256 con una chiave effimera nuova per ogni copia (SP~800-56A~\cite{sp80056a});
+  \item derivazione della chiave simmetrica con HKDF-SHA256 e sale casuale (SP~800-56C~\cite{sp80056c}, RFC~5869~\cite{rfc5869});
+  \item AES-256-GCM con vettore iniziale casuale (SP~800-38D~\cite{sp80038d}), che cifra e autentica; anche l'intestazione in chiaro è autenticata.
+\end{itemize}
+Il server conserva solo la chiave pubblica: può creare copie, ma non leggerle. La chiave privata serve solo per ripristinare ed è custodita dal DPO, fuori dal server. Chi sottrae una copia, o il server stesso, non ottiene né i dati né i segreti. Lo script usa solo il modulo crittografico integrato in Node.js, senza librerie aggiuntive.
+
+\paragraph{Conservazione delle copie.} Le copie più vecchie di 30 giorni si cancellano da sole. Una copia contiene eventi e nonce che nel database vengono cancellati alla scadenza dei 12 mesi: tenerla più a lungo renderebbe inutile la cancellazione.
+
+\paragraph{Prova di ripristino.} Ogni mese si ripristina una copia in un database temporaneo, che poi viene eliminato. Per ogni lotto ancorato si ricalcolano dagli eventi ripristinati la radice di Merkle e il commitment, e si confrontano con quelli registrati su Besu: la prova dimostra non solo che la copia si legge, ma che i dati recuperati sono quelli originali. Il ripristino reale avviene solo in un database vuoto, senza mai sovrascrivere dati esistenti. Se un lotto della copia è stato nel frattempo cancellato su Besu, il ripristino lo segnala e il backend ne ricancella i dati al primo giro di conservazione: una copia non può far ricomparire dati scaduti.
+
+\paragraph{Limiti.} I dati della catena Besu non sono nella copia, perché con un solo nodo vanno copiati a nodo fermo; con più validatori si recuperano dagli altri nodi. Le chiavi del gateway non hanno copie, perché una copia sarebbe un altro punto da cui sottrarle: se il gateway va perso si rigenerano, e gli eventi già registrati restano attribuibili grazie agli pseudonimi annotati nell'elenco degli addetti.
+
+\section{Procedure}
+
+Le misure tecniche sono accompagnate da procedure scritte: gestione degli incidenti e notifica delle violazioni entro 72 ore (art.~33), gestione degli addetti e delle credenziali con riesame trimestrale, gestione degli utenti della dashboard, designazione individuale degli amministratori e verifica annuale del loro operato, copie giornaliere con prova mensile di ripristino.

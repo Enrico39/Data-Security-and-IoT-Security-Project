@@ -1,0 +1,66 @@
+% Relazione del progetto di Data Security e IoT Security.
+% Compilazione: vedi README.md di questa cartella (latexmk -pdf main.tex).
+\documentclass[11pt,a4paper,oneside]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[italian]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage[obeyspaces,spaces]{url}
+\usepackage[hidelinks]{hyperref}
+
+% Codice e comandi: carattere monospaziato, senza colori, a capo automatico.
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  frame=single,
+  framesep=4pt,
+  showstringspaces=false,
+}
+
+% Colonna di tabella a capo automatico, allineata a sinistra.
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+% Nomi di file, comandi e identificatori nel testo: carattere monospaziato,
+% con possibilità di andare a capo dopo / . _ - se la riga è troppo lunga.
+\DeclareUrlCommand\file{\urlstyle{tt}}
+\def\UrlBreaks{\do\/\do\.\do\_\do\-}
+
+\setlist{itemsep=2pt,topsep=4pt}
+
+\title{Controllo accessi a due fattori per un laboratorio di contenimento\\[0.5em]
+  \large Badge NFC e PIN, eventi firmati, registro ancorato su blockchain e protezione dei dati}
+\author{Raffaele Calcagno \and Enrico Madonna \and Gabriel Nocerino}
+\date{Corso di Data Security e IoT Security\\Università degli Studi di Salerno\\A.A.\ 2026/2027}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+
+\include{capitoli/01-introduzione}
+\include{capitoli/02-architettura}
+\include{capitoli/03-terminale-gateway}
+\include{capitoli/04-broker}
+\include{capitoli/05-backend}
+\include{capitoli/06-blockchain}
+\include{capitoli/07-dashboard}
+\include{capitoli/08-amministrazione}
+\include{capitoli/09-protezione-dati}
+\include{capitoli/10-verifiche}
+\include{capitoli/11-conclusioni}
+
+\bibliographystyle{unsrt}
+\bibliography{bibliografia}
+
+\end{document}

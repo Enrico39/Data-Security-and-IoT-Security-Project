@@ -1,0 +1,13 @@
+# File generati dalla compilazione: si versionano solo i sorgenti.
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.synctex.gz
+main.pdf

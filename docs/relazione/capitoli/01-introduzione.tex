@@ -1,0 +1,21 @@
+% Capitolo comune: da rivedere insieme.
+\chapter{Introduzione}
+\label{cap:introduzione}
+
+Il progetto realizza il prototipo di un varco a due fattori per l'unica porta di un laboratorio di livello di contenimento 3, in cui si manipolano virus del gruppo 3. Per entrare servono un badge NFC e un PIN di sei cifre; ogni ingresso e ogni tentativo diventa un evento firmato, raccolto da un backend e reso inalterabile con un registro su blockchain.
+
+Per applicare la normativa a un caso concreto, la documentazione assume uno scenario fittizio: il titolare è Alfa Biotech S.r.l., società privata di ricerca biomedica, e gli interessati sono i ricercatori e i tecnici addetti al laboratorio. Nomi e figure organizzative sono inventati; le scelte tecniche descritte sono quelle effettivamente implementate nel repository.
+
+\section{Obiettivi}
+
+Il sistema deve conciliare due esigenze:
+\begin{itemize}
+  \item \textbf{biosicurezza}: far entrare solo gli addetti autorizzati, nel loro turno, e poter ricostruire chi era presente in caso di ammanchi di agenti biologici o di esposizioni;
+  \item \textbf{protezione dei dati dei lavoratori}: registrare gli accessi senza trasformare il varco in uno strumento di sorveglianza, con dati minimi, pseudonimizzati, conservati per un tempo motivato e consultabili solo per finalità dichiarate.
+\end{itemize}
+
+Per questo le scelte di sicurezza seguono il principio della protezione dei dati fin dalla progettazione (art.~25 GDPR~\cite{gdpr}) e il modello ``dati off-chain, prove on-chain'': sulla blockchain vanno solo impronte crittografiche non ricollegabili alle persone.
+
+\section{Organizzazione della relazione}
+
+Il capitolo~\ref{cap:architettura} descrive l'architettura complessiva. Il capitolo~\ref{cap:terminale} tratta il terminale e il gateway presso la porta. I capitoli dal~\ref{cap:broker} al~\ref{cap:amministrazione} descrivono la parte dal broker MQTT in poi: canale sicuro, backend, registro su blockchain, dashboard e amministrazione. Il capitolo~\ref{cap:protezione} riassume la conformità al GDPR e l'analisi del rischio; il capitolo~\ref{cap:verifiche} le verifiche svolte; il capitolo~\ref{cap:conclusioni} i limiti e gli sviluppi.

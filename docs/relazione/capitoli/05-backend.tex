@@ -1,0 +1,47 @@
+\chapter{Backend: verifica, archiviazione e conservazione}
+\label{cap:backend}
+
+Il backend è un servizio Node.js che riceve gli eventi dal broker, li verifica, li archivia in MongoDB, rileva le anomalie, ancora i lotti su Besu (capitolo~\ref{cap:blockchain}) e cancella i dati alla scadenza. Le dipendenze sono poche, con versioni fissate nel file di blocco, e la procedura di installazione comprende il controllo delle vulnerabilità note con \file{npm audit}.
+
+\section{Verifica degli eventi}
+
+Il modulo di ricezione (\file{src/ingest.js}) non conosce né MQTT né MongoDB: riceve il messaggio grezzo e restituisce una decisione, così ogni regola si verifica con test automatici. Per ogni messaggio, nell'ordine:
+\begin{enumerate}
+  \item \textbf{topic}: deve essere quello degli eventi di un gateway;
+  \item \textbf{schema}: campi obbligatori presenti, tipi corretti, nessun campo inatteso;
+  \item \textbf{mittente}: il \file{gateway_id} dichiarato nell'evento deve coincidere con quello del topic. È un controllo indipendente dall'ACL del broker (difesa in profondità);
+  \item \textbf{firma}: l'identificativo della chiave deve essere registrato per quel gateway, e la firma ECDSA P-256~\cite{fips186} deve essere valida sulla forma canonica dell'evento (JSON canonico RFC~8785~\cite{rfc8785}), la stessa che il gateway ha firmato;
+  \item \textbf{duplicati e conflitti}: un evento già ricevuto con lo stesso contenuto si scarta senza errore e si riconferma; uno con lo stesso numero progressivo ma contenuto diverso è un'anomalia e viene segnalato;
+  \item \textbf{ripetizioni}: un evento già confermato e poi cancellato alla scadenza della conservazione, se arriva di nuovo, è una ripetizione. Viene rifiutato, ma riconfermato al gateway, così questo smette di ritrasmetterlo. Senza questa regola, chi avesse registrato il traffico potrebbe far ricomparire eventi cancellati;
+  \item \textbf{buchi}: se mancano numeri progressivi, l'evento si accetta, ma la conferma resta ferma all'ultimo numero senza buchi, finché i mancanti non arrivano.
+\end{enumerate}
+
+Le chiavi pubbliche dei gateway sono registrate in un file del backend; aggiungere un gateway richiede di registrarne la chiave, e una chiave sconosciuta fa rifiutare l'evento.
+
+\section{Archiviazione}
+
+Gli eventi accettati si salvano integralmente, firma compresa, in MongoDB 8. Un indice univoco su gateway e numero progressivo impedisce i doppioni anche in caso di errori del codice. Per ogni evento si registrano l'istante di ricezione e, più tardi, il lotto e l'istante di ancoraggio.
+
+Il backend accede al database con un \textbf{utente applicativo a privilegio minimo}: ruolo \file{readWrite} limitato al solo database dell'applicazione, autenticazione SCRAM-SHA-256. L'utente amministratore serve solo all'inizializzazione e alle operazioni straordinarie, che finiscono nel registro degli amministratori (capitolo~\ref{cap:amministrazione}). Le credenziali stanno nel file \file{.env}, con permessi \file{0600} ed escluso da Git.
+
+\section{Rilevazione di PIN errati ripetuti}
+
+Il gateway blocca un badge dopo troppi PIN errati consecutivi, ma il blocco è locale e silenzioso: nessuno ne è informato e ogni gateway ha il proprio contatore. Il backend, che vede gli eventi di tutte le porte, genera un allarme \file{PIN_FAILURE_BURST} quando lo stesso pseudonimo raccoglie almeno 3 dinieghi per PIN errato o badge bloccato in 10 minuti, anche su porte diverse o con un PIN corretto in mezzo. È lo schema tipico di un badge clonato usato da chi non conosce il PIN. Si usa l'istante dell'evento, non quello di ricezione, così la regola vale anche per gli eventi arrivati in ritardo dalla coda del gateway. Più tentativi della stessa raffica confluiscono in un unico allarme, che viene esteso. Soglia e intervallo sono parametri di configurazione.
+
+\section{Policy firmata verso il gateway}
+
+Nel verso opposto, il backend firma la policy, cioè l'elenco degli pseudonimi attivi con ruoli e turni, con una chiave ECDSA P-256 dedicata, distinta da quelle dei gateway e dell'account di Besu, e la pubblica come messaggio conservato dal broker sul topic della policy del gateway. Il gateway la applica solo se la firma è valida, la versione è più recente di quella installata e la scadenza non è passata. La scadenza, di 24 ore, limita il tempo per cui un gateway isolato dalla rete può applicare una policy vecchia, ignorando revoche avvenute nel frattempo.
+
+\section{Conservazione e cancellazione}
+\label{sec:conservazione}
+
+Gli eventi si conservano per \textbf{12 mesi} dalla ricezione. Il periodo è motivato dal ciclo semestrale d'inventario degli agenti biologici e dalla latenza con cui un'infezione contratta in laboratorio può emergere (sezione~\ref{sec:dpia}). È un parametro (\file{RETENTION_SECONDS}): nelle dimostrazioni si usano pochi minuti, per mostrare la cancellazione dal vivo.
+
+Alla scadenza, per ogni lotto, il modulo \file{src/anchor/retention.js} esegue nell'ordine:
+\begin{enumerate}
+  \item cancella dal database gli eventi del lotto \textbf{e il nonce} del suo commitment (\emph{crypto-shredding}): senza il nonce, il commitment rimasto sulla catena non è più ricollegabile a nulla;
+  \item dichiara la cancellazione sul contratto (\file{eraseBatch}).
+\end{enumerate}
+L'ordine è vincolante: il registro non deve mai dichiarare cancellato un lotto i cui dati esistono ancora. Se il processo si interrompe fra i due passi, al giro successivo il backend riconosce il lotto già cancellato nel database e completa la dichiarazione. Con gli eventi si cancellano anche gli allarmi che ne derivano e le voci scadute del registro delle consultazioni.
+
+\paragraph{Blocchi di conservazione.} Se un incidente è in corso di indagine, i dati che lo riguardano possono essere conservati oltre la scadenza (art.~17, par.~3, lett.~e, GDPR). Un utente della dashboard crea un \textbf{blocco di conservazione} per un allarme o per un periodo, con una motivazione obbligatoria; finché il blocco è attivo, la cancellazione salta i lotti e gli allarmi di quell'intervallo. Anche la revoca è motivata, e dopo di essa i dati scaduti si cancellano al giro successivo. Creazione e revoca restano nel registro delle consultazioni.

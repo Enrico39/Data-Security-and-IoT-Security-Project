@@ -1,0 +1,31 @@
+\chapter{Dashboard e consultazione controllata}
+\label{cap:dashboard}
+
+La dashboard è un'applicazione React che usa un'API HTTP del backend. Serve alle figure che, nello scenario, possono consultare il registro: l'auditor interno della sicurezza, il responsabile della biosicurezza e il DPO. L'API risponde solo dall'interfaccia locale del server (\file{127.0.0.1}).
+
+\section{Utenti nominativi}
+
+Ogni persona autorizzata ha un \textbf{token personale} e un ruolo (\file{AUDITOR}, \file{BIOSICUREZZA} o \file{DPO}). L'amministratore di sistema crea e revoca gli utenti con un comando (\file{npm run api-user}), su richiesta scritta del DPO.
+\begin{itemize}
+  \item Il token è un valore casuale di 256 bit, mostrato una sola volta alla creazione. Il backend ne conserva solo l'impronta SHA-256, in un file escluso da Git e con permessi \file{0600}: chi legge il file non ottiene token utilizzabili. Per un segreto casuale ad alta entropia basta un hash veloce; le funzioni lente come Argon2id servono per le password scelte da persone.
+  \item Il confronto avviene in tempo costante e su tutti gli utenti, senza fermarsi al primo.
+  \item Una revoca vale subito, senza riavviare il backend. L'utente revocato resta nell'elenco, così le sue consultazioni passate restano attribuibili.
+  \item Se il file degli utenti non è valido, l'API rifiuta tutti invece di accettare un elenco sbagliato.
+  \item Ogni creazione e revoca è anche registrata nel registro degli amministratori (sezione~\ref{sec:adminlog}), con l'account di sistema che l'ha eseguita: un amministratore non può crearsi in silenzio un utente con un nome inventato.
+\end{itemize}
+
+Con un token condiviso, l'attribuzione di una consultazione a una persona sarebbe solo una deduzione, per esempio dall'orario, e chi ha agito potrebbe negarlo. Con i token personali l'attribuzione è diretta e la revoca riguarda una sola persona.
+
+\section{Minimizzazione e indagine motivata}
+
+\begin{itemize}
+  \item \textbf{Elenchi.} Eventi e allarmi mostrano solo uno pseudonimo abbreviato (primi 8 e ultimi 4 caratteri): basta per vedere che più eventi riguardano lo stesso badge, non per ricondurli a una persona. Il nonce dei lotti non esce mai dal database.
+  \item \textbf{Indagine motivata.} Lo pseudonimo completo e il dettaglio degli eventi di un allarme si ottengono solo aprendo un'indagine, con una motivazione da 10 a 500 caratteri. Prima di rispondere, il backend notifica la consultazione sul contratto per ogni lotto coinvolto.
+  \item \textbf{Chiusura e blocchi.} Un allarme si chiude una sola volta, con motivazione. I blocchi di conservazione (sezione~\ref{sec:conservazione}) si creano e si revocano con motivazione.
+  \item \textbf{Registro delle consultazioni.} Indagini, verifiche delle prove, chiusure, blocchi ed estrazioni per il diritto di accesso sono annotati con istante, persona, ruolo, finalità, motivazione, lotti e blocchi Besu della notifica. Il registro si consulta dalla dashboard e si cancella con lo stesso periodo degli eventi.
+\end{itemize}
+
+\section{Diritto di accesso dell'interessato}
+\label{sec:accesso}
+
+Quando un addetto chiede i propri dati (art.~15 GDPR), il DPO estrae dalla dashboard tutti gli eventi conservati con il suo pseudonimo, che il responsabile della biosicurezza ricava dall'elenco degli addetti, e li scarica come file da consegnargli. È l'unica operazione riservata a un ruolo: con un utente diverso dal DPO l'API risponde con un rifiuto. Come per le indagini, l'estrazione è notificata sulla catena prima di restituire i dati, ma con la finalità propria \file{DIRITTO_ACCESSO}, così sulla catena si distingue un'indagine di sicurezza dalla risposta a un addetto, secondo il principio di limitazione della finalità. Se la finalità non è ammessa sul contratto, l'estrazione si ferma senza restituire dati.
