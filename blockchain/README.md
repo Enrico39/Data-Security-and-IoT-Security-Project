@@ -15,6 +15,7 @@ blockchain/
 ├── scripts/deploy-audit-anchor.ts    installazione del contratto sulla rete Besu
 ├── scripts/deploy-admin-log-anchor.ts installazione di AdminLogAnchor
 ├── scripts/check-besu.ts             collaudo del contratto e del permissioning su Besu
+├── scripts/misura-gas.ts             gas delle funzioni dei due contratti, per la relazione
 ├── hardhat.config.ts                 configurazione di Hardhat e della rete Besu
 ├── package.json                      dipendenze
 └── package-lock.json                 versioni e impronte di integrità installate

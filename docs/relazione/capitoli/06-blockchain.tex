@@ -58,9 +58,34 @@ Funzione & Chi può chiamarla & Effetto \\
 
 I lotti hanno identificativi consecutivi e finestre crescenti e già chiuse; un commitment non si registra due volte e un lotto si cancella una sola volta. Chi chiama indica l'identificativo atteso, così un nuovo invio dopo un errore di rete non crea doppioni: il backend, alla ripartenza, confronta il proprio stato con quello del contratto e completa i lotti rimasti in sospeso.
 
+\paragraph{Costo delle operazioni.} Il gas misura il calcolo eseguito dalla macchina virtuale: su Besu il suo prezzo è zero, ma il limite di gas per blocco resta, e un'operazione il cui costo cresce nel tempo finirebbe per non entrare più in un blocco. Il costo è stato misurato sulla rete simulata di Hardhat, con le stesse regole di calcolo della genesi di Besu (tabella~\ref{tab:gas}). Le funzioni non contengono cicli né elenchi che crescono: il costo di \file{anchorBatch}, \file{eraseBatch} e \file{anchorHead} non dipende dal numero di lotti o di teste già registrati (figura~\ref{fig:gas}). Il primo lotto e la prima testa costano un po' di più, perché scrivono per la prima volta il contatore che parte da zero.
+
+\begin{table}[ht]
+\centering
+\input{figure/tabella-gas}
+\caption{Gas delle operazioni dei due contratti, misurato registrando e cancellando 200 lotti e 200 teste.}
+\label{tab:gas}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{misure-gas}
+\caption{Gas di ogni chiamata al crescere dei lotti e delle teste già registrati.}
+\label{fig:gas}
+\end{figure}
+
 \section{Prova di inclusione di un singolo evento}
 
 Per dimostrare che un evento è quello originale non serve mostrare tutto il lotto. Il backend fornisce la \textbf{prova di inclusione}: gli hash fratelli lungo il cammino dalla foglia alla radice, insieme a nonce, numero di eventi e finestra. Chi la riceve ricalcola foglia, radice e commitment e li confronta con il valore registrato sul contratto, senza vedere gli altri eventi del lotto. Un evento alterato anche in un solo carattere produce un commitment diverso e viene respinto. La dimostrazione si esegue dalla dashboard o con \file{npm run prove}.
+
+La prova contiene un hash fratello per ogni livello dell'albero, quindi cresce con il logaritmo del numero di eventi del lotto, mentre il lotto intero cresce linearmente (figura~\ref{fig:prove}). Chi verifica riceve sempre poco più della busta dell'evento, anche per lotti molto grandi.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{misure-prove}
+\caption{A sinistra gli hash fratelli della prova al crescere del lotto; a destra i byte necessari per verificare un evento con la prova di inclusione e con il lotto intero (scale logaritmiche). Lotti di eventi firmati sintetici, costruiti con le funzioni del backend.}
+\label{fig:prove}
+\end{figure}
 
 \section{Confronto con la marca temporale}
 

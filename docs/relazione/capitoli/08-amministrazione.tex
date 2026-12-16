@@ -37,6 +37,15 @@ L'art.~32 del GDPR chiede di poter ripristinare tempestivamente i dati dopo un i
 \end{itemize}
 Il server conserva solo la chiave pubblica: può creare copie, ma non leggerle. La chiave privata serve solo per ripristinare ed è custodita dal DPO, fuori dal server. Chi sottrae una copia, o il server stesso, non ottiene né i dati né i segreti. Lo script usa solo il modulo crittografico integrato in Node.js, senza librerie aggiuntive.
 
+Dimensione e tempi crescono linearmente con il numero di eventi (figura~\ref{fig:copie}); la cifratura aggiunge al contenuto compresso solo un'intestazione e il codice di autenticazione, di dimensione fissa.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{misure-copie}
+\caption{Dimensione del file cifrato e tempi di creazione e lettura di una copia al crescere degli eventi, con le funzioni dello script delle copie; non è compresa la lettura dal database.}
+\label{fig:copie}
+\end{figure}
+
 \paragraph{Conservazione delle copie.} Le copie più vecchie di 30 giorni si cancellano da sole. Una copia contiene eventi e nonce che nel database vengono cancellati alla scadenza dei 12 mesi: tenerla più a lungo renderebbe inutile la cancellazione.
 
 \paragraph{Prova di ripristino.} Ogni mese si ripristina una copia in un database temporaneo, che poi viene eliminato. Per ogni lotto ancorato si ricalcolano dagli eventi ripristinati la radice di Merkle e il commitment, e si confrontano con quelli registrati su Besu: la prova dimostra non solo che la copia si legge, ma che i dati recuperati sono quelli originali. Il ripristino reale avviene solo in un database vuoto, senza mai sovrascrivere dati esistenti. Se un lotto della copia è stato nel frattempo cancellato su Besu, il ripristino lo segnala e il backend ne ricancella i dati al primo giro di conservazione: una copia non può far ricomparire dati scaduti.

@@ -24,6 +24,17 @@ Topic & Pubblica & Legge & Contenuto \\
 
 La conferma del protocollo MQTT attesta solo che il \emph{broker} ha ricevuto il messaggio, non che il backend l'abbia verificato e salvato. Per questo la conferma è applicativa: dopo aver verificato e salvato gli eventi, il backend pubblica il numero progressivo più alto fino al quale li ha ricevuti tutti, senza buchi. Solo allora il gateway li toglie dalla propria coda; alla riconnessione ritrasmette, in ordine, quelli non ancora confermati. Così nessun evento si perde, né per un guasto della rete né per un riavvio del backend.
 
+\paragraph{Consegna in presenza di guasti.} Per confrontare le due regole (togliere l'evento dalla coda alla conferma del broker oppure alla conferma applicativa) si è simulato il percorso degli eventi con il metodo Monte Carlo~\cite{metropolis1949}: per ogni valore dei parametri, 50 prove con semi diversi di un generatore pseudocasuale, quindi ripetibili. Il ricevente è il vero modulo di ricezione del backend, con firma, duplicati e calcolo della conferma; sono simulati solo il canale, in cui ogni messaggio, evento o conferma, si perde con probabilità $p$, e un guasto del backend con probabilità $c$ fra la consegna da parte del broker e il salvataggio. Il gateway ritrasmette come quello reale, a ogni nuovo evento e a ogni riconnessione. Ogni prova genera 30 eventi e dura altri 40 turni dopo l'ultimo, con una riconnessione per turno con probabilità 0,1.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{misure-consegna}
+\caption{Frazione delle prove in cui tutti gli eventi risultano salvati entro la fine della simulazione, con l'intervallo di confidenza di Wilson al 95\%~\cite{wilson1927}. A sinistra al variare della perdita dei messaggi, a destra al variare dei guasti del backend.}
+\label{fig:consegna}
+\end{figure}
+
+Con la sola conferma del broker ogni guasto del backend fa sparire un evento: il broker lo ha già consegnato e il gateway lo ha già tolto dalla coda (figura~\ref{fig:consegna}). Con la conferma applicativa nessun evento va perso in nessuna prova: quando la perdita dei messaggi è molto alta, alcuni eventi non sono ancora salvati alla fine della simulazione, ma sono ancora nella coda del gateway e verranno ritrasmessi. In tutte le prove nessun evento è stato salvato due volte o inventato: le ritrasmissioni sono riconosciute come duplicati.
+
 \section{Autenticazione reciproca con TLS 1.3}
 
 I gateway raggiungono il broker attraverso la rete locale, quindi il canale va protetto. Il broker espone ai gateway solo la porta 8883, con TLS~1.3~\cite{rfc8446} e \textbf{autenticazione reciproca} (mTLS):

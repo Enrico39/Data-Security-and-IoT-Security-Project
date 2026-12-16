@@ -27,6 +27,8 @@ backend/
 │       ├── mongo-store.js    archivio MongoDB: eventi, conferme, lotti, allarmi e consultazioni
 │       └── memory-store.js   archivio in memoria per i test
 ├── test/                     test automatici (node:test), senza servizi esterni
+├── bench/                    misure per la relazione (prove di inclusione, copie cifrate,
+│                             simulazione della consegna); vedi docs/relazione/analisi/misura.sh
 ├── test-mongo/               test d'integrazione su MongoDB, in un database temporaneo
 ├── scripts/
 │   ├── replay-vectors.js     gateway simulato: pubblica docs/test-vectors sul broker

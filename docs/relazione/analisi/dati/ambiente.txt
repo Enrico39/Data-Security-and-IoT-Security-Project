@@ -1,0 +1,1 @@
+Intel(R) Core(TM) Ultra 7 355, 8 thread, 7 GB di RAM, Node.js v24.22.2

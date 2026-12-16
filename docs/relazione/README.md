@@ -13,17 +13,26 @@ Sorgenti LaTeX della relazione di gruppo. Il PDF non è nel repository: ognuno l
 | `capitoli/04-broker.tex` … `10-verifiche.tex` | Broker, backend, blockchain, dashboard, amministrazione, protezione dei dati, verifiche | Raffaele |
 | `figure/*.tex` | Disegni in TikZ (architettura, albero di Merkle), compilati insieme al testo | Raffaele |
 | `figure/*.pdf` | Grafici generati dagli script di `analisi/`: non si modificano a mano | generati |
-| `analisi/` | Script dei grafici (`genera.sh`, `grafici_rischio.py`) e librerie con versioni fissate (`requirements.txt`) | Raffaele |
+| `analisi/` | Script delle misure (`misura.sh`) e dei grafici (`genera.sh`, `grafici_rischio.py`, `grafici_misure.py`), librerie con versioni fissate (`requirements.txt`) | Raffaele |
+| `analisi/dati/` | Risultati delle misure in CSV, scritti da `misura.sh`: non si modificano a mano | generati |
 
-## Generare le figure
+## Misure e figure
 
-I grafici si generano dai dati del repository: per esempio quelli del rischio da `docs/compliance/rischio/*.json`. Dopo aver cambiato i dati, dalla radice del repository:
+Le misure (gas dei contratti, prova di inclusione, copie cifrate, simulazione della consegna degli eventi) non richiedono Besu, MongoDB, il broker né il Raspberry Pi, ma servono le dipendenze installate in `backend/` e `blockchain/` (`npm ci`). Dalla radice del repository:
+
+```bash
+bash docs/relazione/analisi/misura.sh
+```
+
+Lo script salva i risultati in `analisi/dati/` e la descrizione del computer in `analisi/dati/ambiente.txt`: i tempi dipendono dal computer, i conteggi e le simulazioni no.
+
+I grafici e le tabelle generate si ricavano dai dati del repository: quelli del rischio da `docs/compliance/rischio/*.json`, quelli delle misure da `analisi/dati/`. Dopo aver cambiato i dati, dalla radice del repository:
 
 ```bash
 bash docs/relazione/analisi/genera.sh
 ```
 
-La prima volta lo script crea un ambiente Python separato in `analisi/.venv` (escluso da Git) e vi installa le librerie di `requirements.txt`. Servono Python 3.9 o successivo e il modulo `venv` (su Ubuntu: `sudo apt install python3-venv`). I PDF prodotti in `figure/` vanno nel repository, così la relazione si compila anche senza rigenerarli.
+La prima volta lo script crea un ambiente Python separato in `analisi/.venv` (escluso da Git) e vi installa le librerie di `requirements.txt`. Servono Python 3.9 o successivo e il modulo `venv` (su Ubuntu: `sudo apt install python3-venv`). I PDF e i file `.tex` generati in `figure/` (`tabella-gas.tex`, `ambiente.tex`) vanno nel repository, così la relazione si compila anche senza rigenerarli.
 
 ## Compilare
 

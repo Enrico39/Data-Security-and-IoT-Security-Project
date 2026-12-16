@@ -24,6 +24,10 @@ Analisi del rischio (\file{rischio_fuzzy.py --verifica}) & Monotonia del sistema
 
 I test usano un registro simulato con le stesse regole dei contratti, che permette di provare guasti di rete e interruzioni del processo nei punti critici, per esempio fra l'invio di una transazione e la sua conferma.
 
+\section{Misure}
+
+Le misure dei capitoli precedenti (consegna degli eventi, gas dei contratti, prova di inclusione, copie cifrate) si ripetono con due comandi: \file{bash docs/relazione/analisi/misura.sh} esegue le misure e salva i dati in file CSV, \file{bash docs/relazione/analisi/genera.sh} ne ricava grafici e tabelle. Non servono Besu, MongoDB, il broker né il Raspberry Pi: le misure usano i moduli del backend e la rete simulata di Hardhat. Le simulazioni usano semi fissi e danno sempre gli stessi risultati; i tempi dipendono dal computer, in questo caso: \AmbienteMisure.
+
 \section{Prove con i servizi reali}
 
 \begin{itemize}
