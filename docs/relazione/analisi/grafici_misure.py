@@ -11,6 +11,7 @@ cartella delle figure:
 - misure-copie.pdf: dimensione e tempi delle copie cifrate;
 - misure-consegna.pdf: completamento della consegna degli eventi con la sola
   conferma del broker e con la conferma applicativa;
+- tabella-campagne.tex: esito delle campagne d'attacco (inclusa dal capitolo 10);
 - ambiente.tex: descrizione del computer su cui sono state fatte le misure.
 
 I numeri delle tabelle e dei grafici sono quelli dei CSV: questo script non
@@ -151,6 +152,31 @@ def figura_consegna(uscita: Path) -> None:
     plt.close(fig)
 
 
+def tex(testo: str) -> str:
+    """Rende sicuro per LaTeX un testo dei CSV."""
+    for a, b in [("\\", ""), ("&", "\\&"), ("%", "\\%"), ("_", "\\_"), ("#", "\\#")]:
+        testo = testo.replace(a, b)
+    return testo
+
+
+def tabella_campagne(uscita: Path) -> None:
+    """Tabella LaTeX dell'esito delle campagne d'attacco."""
+    righe = leggi("campagne.csv")
+    corpo = []
+    area_precedente = None
+    for r in righe:
+        if area_precedente is not None and r["area"] != area_precedente:
+            corpo.append("\\midrule")
+        area_precedente = r["area"]
+        corpo.append(f"{r['id']} & {tex(r['attacco'])} & {tex(r['difesa'])} & "
+                     f"{r['attacchi_riusciti']}/{r['prove']} & {r['legittime_riuscite']}/{r['prove']} \\\\")
+    (uscita / "tabella-campagne.tex").write_text(
+        "% File generato da analisi/grafici_misure.py a partire da analisi/dati/campagne.csv: non modificare a mano.\n"
+        "\\begin{tabularx}{\\textwidth}{@{}lLLcc@{}}\n\\toprule\n"
+        " & Attacco & Difesa & Attacco riuscito & Legittima riuscita \\\\\n\\midrule\n"
+        + "\n".join(corpo) + "\n\\bottomrule\n\\end{tabularx}\n", encoding="utf-8")
+
+
 def scrivi_ambiente(uscita: Path) -> None:
     """Macro LaTeX con la descrizione del computer delle misure."""
     testo = (DATI / "ambiente.txt").read_text(encoding="utf-8").strip() if (DATI / "ambiente.txt").exists() else "non indicato"
@@ -171,8 +197,9 @@ def main() -> None:
     figura_prove(args.uscita)
     figura_copie(args.uscita)
     figura_consegna(args.uscita)
+    tabella_campagne(args.uscita)
     scrivi_ambiente(args.uscita)
-    for nome in ["misure-gas.pdf", "tabella-gas.tex", "misure-prove.pdf", "misure-copie.pdf", "misure-consegna.pdf", "ambiente.tex"]:
+    for nome in ["misure-gas.pdf", "tabella-gas.tex", "misure-prove.pdf", "misure-copie.pdf", "misure-consegna.pdf", "tabella-campagne.tex", "ambiente.tex"]:
         print(f"scritto figure/{nome}")
 
 

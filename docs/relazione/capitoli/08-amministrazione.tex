@@ -23,7 +23,7 @@ Il provvedimento del Garante sugli amministratori di sistema~\cite{garante-ads} 
 \[
   c = \mathrm{SHA\text{-}256}(\mathtt{0x03} \parallel \text{nonce} \parallel \text{numero della voce} \parallel \text{hash della voce})
 \]
-con un nonce segreto che resta sul server. La verifica controlla che le teste sulla catena e quelle annotate localmente coincidano e che ogni testa si ricalcoli dal registro: segnala voci ancorate cancellate, uno stato locale perso o sostituito e voci recenti spacciate per scadute. Se Besu non risponde, la raccolta salva comunque le voci e ancora la testa al giro successivo, inviando di nuovo la stessa testa, così una transazione arrivata in ritardo non crea doppioni. Restano protette solo dalla catena le voci dell'ultimo intervallo di raccolta.
+con un nonce segreto che resta sul server. La verifica controlla che le teste sulla catena e quelle annotate localmente coincidano e che ogni testa si ricalcoli dal registro: segnala voci ancorate cancellate, uno stato locale perso o sostituito e voci recenti spacciate per scadute. Se Besu non risponde, la raccolta salva comunque le voci e ancora la testa al giro successivo, inviando di nuovo la stessa testa, così una transazione arrivata in ritardo non crea doppioni. Restano protette solo dalla catena le voci dell'ultimo intervallo di raccolta. Le campagne d'attacco (tabella~\ref{tab:campagne}) mostrano che cosa l'ancoraggio aggiunge alla sola catena.
 
 \section{Copie di sicurezza cifrate}
 

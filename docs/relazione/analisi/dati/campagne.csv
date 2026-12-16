@@ -1,0 +1,23 @@
+area,id,attacco,difesa,prove,attacchi_riusciti,legittime_riuscite
+Eventi,E1,Evento modificato dopo la firma,Firma ECDSA sulla forma canonica,30,0,30
+Eventi,E2,Evento firmato con una chiave non registrata,Registro delle chiavi dei gateway,30,0,30
+Eventi,E3,Evento valido pubblicato sul topic di un altro gateway,Coerenza fra topic e mittente,30,0,30
+Eventi,E4,Gateway compromesso che firma eventi a nome di un altro,Chiave legata al gateway,30,0,30
+Eventi,E5,Ripetizione di un evento cancellato alla scadenza,Regola delle ripetizioni,30,0,30
+Eventi,E6,"Riscrittura di un evento già salvato, con firma valida",Rilevazione dei conflitti,30,0,30
+Dashboard,A1,Token inventato,Elenco degli utenti nominativi,30,0,30
+Dashboard,A2,Token di un utente revocato,Revoca immediata,30,0,30
+Dashboard,A3,Impronta letta dal file degli utenti usata come token,Solo impronte SHA-256 sul server,30,0,30
+Dashboard,A4,Estrazione per il diritto di accesso da un utente non DPO,Regola riservata al DPO,30,0,30
+Dashboard,A5,Indagine senza una motivazione valida,Motivazione obbligatoria,30,0,30
+Dashboard,A6,Indagine mentre la notifica sulla catena non riesce,Notifica prima dei dati,30,0,30
+Copie,B1,Un byte del contenuto cifrato alterato,AES-256-GCM (autenticazione),30,0,30
+Copie,B2,Intestazione in chiaro alterata,Intestazione autenticata,30,0,30
+Copie,B3,Lettura con una chiave privata diversa,Cifratura per la chiave pubblica di backup,30,0,30
+Copie,B4,Copia troncata,AES-256-GCM (autenticazione),30,0,30
+Registro amministratori,R1,Voce modificata,Catena di hash,30,0,30
+Registro amministratori,R2,Voce tolta o due voci scambiate,Catena di hash,30,0,30
+Registro amministratori,R3a,Voce modificata e catena ricalcolata (solo catena di hash),Nessuna,30,30,30
+Registro amministratori,R3b,Voce modificata e catena ricalcolata (con ancoraggio su Besu),Teste ancorate su Besu,30,0,30
+Registro amministratori,R4a,Ultime voci cancellate (solo catena di hash),Nessuna,30,30,30
+Registro amministratori,R4b,Ultime voci cancellate (con ancoraggio su Besu),Teste ancorate su Besu,30,0,30

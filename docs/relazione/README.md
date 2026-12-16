@@ -18,7 +18,7 @@ Sorgenti LaTeX della relazione di gruppo. Il PDF non è nel repository: ognuno l
 
 ## Misure e figure
 
-Le misure (gas dei contratti, prova di inclusione, copie cifrate, simulazione della consegna degli eventi) non richiedono Besu, MongoDB, il broker né il Raspberry Pi, ma servono le dipendenze installate in `backend/` e `blockchain/` (`npm ci`). Dalla radice del repository:
+Le misure (gas dei contratti, prova di inclusione, copie cifrate, simulazione della consegna degli eventi) e le campagne d'attacco non richiedono Besu, MongoDB, il broker né il Raspberry Pi, ma servono le dipendenze installate in `backend/` e `blockchain/` (`npm ci`). Dalla radice del repository:
 
 ```bash
 bash docs/relazione/analisi/misura.sh

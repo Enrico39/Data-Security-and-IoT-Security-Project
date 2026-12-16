@@ -1,0 +1,32 @@
+% File generato da analisi/grafici_misure.py a partire da analisi/dati/campagne.csv: non modificare a mano.
+\begin{tabularx}{\textwidth}{@{}lLLcc@{}}
+\toprule
+ & Attacco & Difesa & Attacco riuscito & Legittima riuscita \\
+\midrule
+E1 & Evento modificato dopo la firma & Firma ECDSA sulla forma canonica & 0/30 & 30/30 \\
+E2 & Evento firmato con una chiave non registrata & Registro delle chiavi dei gateway & 0/30 & 30/30 \\
+E3 & Evento valido pubblicato sul topic di un altro gateway & Coerenza fra topic e mittente & 0/30 & 30/30 \\
+E4 & Gateway compromesso che firma eventi a nome di un altro & Chiave legata al gateway & 0/30 & 30/30 \\
+E5 & Ripetizione di un evento cancellato alla scadenza & Regola delle ripetizioni & 0/30 & 30/30 \\
+E6 & Riscrittura di un evento già salvato, con firma valida & Rilevazione dei conflitti & 0/30 & 30/30 \\
+\midrule
+A1 & Token inventato & Elenco degli utenti nominativi & 0/30 & 30/30 \\
+A2 & Token di un utente revocato & Revoca immediata & 0/30 & 30/30 \\
+A3 & Impronta letta dal file degli utenti usata come token & Solo impronte SHA-256 sul server & 0/30 & 30/30 \\
+A4 & Estrazione per il diritto di accesso da un utente non DPO & Regola riservata al DPO & 0/30 & 30/30 \\
+A5 & Indagine senza una motivazione valida & Motivazione obbligatoria & 0/30 & 30/30 \\
+A6 & Indagine mentre la notifica sulla catena non riesce & Notifica prima dei dati & 0/30 & 30/30 \\
+\midrule
+B1 & Un byte del contenuto cifrato alterato & AES-256-GCM (autenticazione) & 0/30 & 30/30 \\
+B2 & Intestazione in chiaro alterata & Intestazione autenticata & 0/30 & 30/30 \\
+B3 & Lettura con una chiave privata diversa & Cifratura per la chiave pubblica di backup & 0/30 & 30/30 \\
+B4 & Copia troncata & AES-256-GCM (autenticazione) & 0/30 & 30/30 \\
+\midrule
+R1 & Voce modificata & Catena di hash & 0/30 & 30/30 \\
+R2 & Voce tolta o due voci scambiate & Catena di hash & 0/30 & 30/30 \\
+R3a & Voce modificata e catena ricalcolata (solo catena di hash) & Nessuna & 30/30 & 30/30 \\
+R3b & Voce modificata e catena ricalcolata (con ancoraggio su Besu) & Teste ancorate su Besu & 0/30 & 30/30 \\
+R4a & Ultime voci cancellate (solo catena di hash) & Nessuna & 30/30 & 30/30 \\
+R4b & Ultime voci cancellate (con ancoraggio su Besu) & Teste ancorate su Besu & 0/30 & 30/30 \\
+\bottomrule
+\end{tabularx}

@@ -26,7 +26,21 @@ I test usano un registro simulato con le stesse regole dei contratti, che permet
 
 \section{Misure}
 
-Le misure dei capitoli precedenti (consegna degli eventi, gas dei contratti, prova di inclusione, copie cifrate) si ripetono con due comandi: \file{bash docs/relazione/analisi/misura.sh} esegue le misure e salva i dati in file CSV, \file{bash docs/relazione/analisi/genera.sh} ne ricava grafici e tabelle. Non servono Besu, MongoDB, il broker né il Raspberry Pi: le misure usano i moduli del backend e la rete simulata di Hardhat. Le simulazioni usano semi fissi e danno sempre gli stessi risultati; i tempi dipendono dal computer, in questo caso: \AmbienteMisure.
+Le misure dei capitoli precedenti (consegna degli eventi, gas dei contratti, prova di inclusione, copie cifrate) e le campagne d'attacco della sezione seguente si ripetono con due comandi: \file{bash docs/relazione/analisi/misura.sh} esegue le misure e salva i dati in file CSV, \file{bash docs/relazione/analisi/genera.sh} ne ricava grafici e tabelle. Non servono Besu, MongoDB, il broker né il Raspberry Pi: le misure usano i moduli del backend e la rete simulata di Hardhat. Le simulazioni usano semi fissi e danno sempre gli stessi risultati; i tempi dipendono dal computer, in questo caso: \AmbienteMisure.
+
+\section{Campagne d'attacco}
+
+I test automatici controllano che ogni regola si comporti come previsto in un caso preparato. Le campagne d'attacco ripetono invece ogni attacco 30 volte, con dati nuovi a ogni prova (chiavi, token, campo o byte alterato scelti a caso), contro il codice vero del backend: ricezione degli eventi, API della dashboard con utenti nominativi, copie cifrate e registro degli amministratori. Il registro su Besu è sostituito da quello in memoria dei test, con le stesse regole dei contratti. Accanto a ogni attacco si esegue 30 volte l'operazione legittima corrispondente (un evento valido, un accesso con un token valido, un'estrazione del DPO, un'indagine motivata, la lettura di una copia integra, la verifica di un registro integro), per controllare che la difesa non blocchi anche chi ne ha diritto.
+
+\begin{table}[ht]
+\centering
+\small
+\input{figure/tabella-campagne}
+\caption{Esito delle campagne d'attacco: prove in cui l'attacco è riuscito e prove in cui l'operazione legittima corrispondente è riuscita. Le righe R3a e R4a descrivono una configurazione senza ancoraggio, misurata solo per confronto.}
+\label{tab:campagne}
+\end{table}
+
+Nessun attacco contro il sistema riesce, e tutte le operazioni legittime vanno a buon fine (tabella~\ref{tab:campagne}). Le righe R3a e R4a mostrano perché il registro degli amministratori è ancorato su Besu: con la sola catena di hash, chi amministra il server può modificare una voce e ricalcolare la catena, oppure togliere le ultime voci, senza che la verifica se ne accorga. Con l'ancoraggio entrambe le manomissioni sono rilevate, purché riguardino voci già ancorate: restano protette solo dalla catena quelle raccolte dopo l'ultimo ancoraggio (sezione~\ref{sec:adminlog}). Le campagne si ripetono con \file{misura.sh}, insieme alle misure.
 
 \section{Prove con i servizi reali}
 
