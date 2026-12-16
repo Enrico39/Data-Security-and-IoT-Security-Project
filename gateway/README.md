@@ -79,3 +79,7 @@ Log in tempo reale: `journalctl -u ac-gateway.service -f` · Rimozione: `bash in
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## Misure sul PIN per la relazione
+
+`bench/misura_pin.py` conta i PIN ammessi da `validate_pin()`, simula l'attacco alla porta con i blocchi veri di `db.py` (database temporaneo, orologio simulato) e misura sul computer in uso il tempo di Argon2id con i parametri del gateway e di SHA-256. Si esegue su un PC, non sul Pi, con `bash docs/relazione/analisi/misura.sh`, che prepara l'ambiente Python in `bench/.venv` con `bench/requirements.txt`. Scrive i CSV in `docs/relazione/analisi/dati/`.

@@ -25,6 +25,7 @@ Gli eventi accettati si salvano integralmente, firma compresa, in MongoDB 8. Un 
 Il backend accede al database con un \textbf{utente applicativo a privilegio minimo}: ruolo \file{readWrite} limitato al solo database dell'applicazione, autenticazione SCRAM-SHA-256. L'utente amministratore serve solo all'inizializzazione e alle operazioni straordinarie, che finiscono nel registro degli amministratori (capitolo~\ref{cap:amministrazione}). Le credenziali stanno nel file \file{.env}, con permessi \file{0600} ed escluso da Git.
 
 \section{Rilevazione di PIN errati ripetuti}
+\label{sec:allarmi}
 
 Il gateway blocca un badge dopo troppi PIN errati consecutivi, ma il blocco è locale e silenzioso: nessuno ne è informato e ogni gateway ha il proprio contatore. Il backend, che vede gli eventi di tutte le porte, genera un allarme \file{PIN_FAILURE_BURST} quando lo stesso pseudonimo raccoglie almeno 3 dinieghi per PIN errato o badge bloccato in 10 minuti, anche su porte diverse o con un PIN corretto in mezzo. È lo schema tipico di un badge clonato usato da chi non conosce il PIN. Si usa l'istante dell'evento, non quello di ricezione, così la regola vale anche per gli eventi arrivati in ritardo dalla coda del gateway. Più tentativi della stessa raffica confluiscono in un unico allarme, che viene esteso. Soglia e intervallo sono parametri di configurazione.
 

@@ -1,0 +1,11 @@
+tentativo,istante_s,esito
+1,0,errato
+2,0,errato
+3,0,blocco di 60 s
+4,60,errato
+5,60,errato
+6,60,blocco di 300 s
+7,360,errato
+8,360,errato
+9,360,blocco di 900 s
+10,1260,blocco definitivo

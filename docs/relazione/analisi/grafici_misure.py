@@ -15,6 +15,9 @@ cartella delle figure:
   (inclusa dal capitolo 10);
 - tabella-campagne-broker.tex: esito delle campagne d'attacco contro il broker
   (inclusa dal capitolo 10), se esiste dati/campagne-broker.csv;
+- misure-pin.pdf e tabella-pin.tex: attacco al PIN alla porta (blocchi del
+  gateway) e sulla copia della scheda di memoria (Argon2id contro SHA-256),
+  se esistono i dati di gateway/bench/misura_pin.py;
 - ambiente.tex: descrizione del computer su cui sono state fatte le misure.
 
 I numeri delle tabelle e dei grafici sono quelli dei CSV: questo script non
@@ -180,6 +183,67 @@ def tabella_campagne(uscita: Path, nome_csv: str, nome_tex: str) -> None:
         + "\n".join(corpo) + "\n\\bottomrule\n\\end{tabularx}\n", encoding="utf-8")
 
 
+def durata(secondi: float) -> str:
+    """Durata leggibile con la virgola decimale (0,4 s; 21 min; 6,8 h; 3,2 giorni)."""
+    for limite, divisore, unita in [(60, 1, "s"), (3600, 60, "min"), (86400, 3600, "h")]:
+        if secondi < limite:
+            valore = secondi / divisore
+            return f"{virgola(round(valore, 1 if valore < 10 else 0))} {unita}"
+    valore = secondi / 86400
+    return f"{virgola(round(valore, 1 if valore < 10 else 0))} giorni"
+
+
+def figura_pin(uscita: Path) -> None:
+    """Attacco al PIN: tentativi alla porta nel tempo e ricerca offline su tutti i PIN ammessi."""
+    online = leggi("pin-online.csv")
+    offline = {r["funzione"]: r for r in leggi("pin-offline.csv")}
+    spazio = {r["categoria"]: int(r["pin"]) for r in leggi("pin-spazio.csv")}
+    ammessi = spazio["ammessi"]
+    thread = int(offline["Argon2id"]["thread"])
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.3, 2.6), gridspec_kw={"width_ratios": [1, 1.25]})
+    minuti = [int(r["istante_s"]) / 60 for r in online]
+    numeri = [int(r["tentativo"]) for r in online]
+    ax1.step(minuti, numeri, where="post", color=C_B, lw=1)
+    ax1.plot(minuti, numeri, "o", ms=3, color=C_B)
+    ax1.plot([minuti[-1]], [numeri[-1]], "o", ms=5, color=C_A)
+    ax1.annotate("blocco definitivo", (minuti[-1], numeri[-1]), xytext=(-6, -30), textcoords="offset points",
+                 ha="right", fontsize=8, color=C_A)
+    ax1.set(xlabel="Minuti dal primo tentativo", ylabel="Tentativi alla porta", ylim=(0, numeri[-1] + 1))
+    ax1.xaxis.set_major_formatter(ASSE_VIRGOLA)
+
+    barre = [("SHA-256, 1 thread", float(offline["SHA-256"]["s_tutti_un_thread"]), C_C),
+             ("Argon2id, 1 thread", float(offline["Argon2id"]["s_tutti_un_thread"]), C_A),
+             (f"Argon2id, {thread} thread", float(offline["Argon2id"]["s_tutti_tutti_thread"]), C_A)]
+    y = list(range(len(barre)))[::-1]
+    ax2.barh(y, [b[1] for b in barre], color=[b[2] for b in barre], height=0.55)
+    for yi, (_nome, sec, _c) in zip(y, barre):
+        ax2.text(sec * 1.3, yi, durata(sec), va="center", fontsize=8)
+    ax2.set_yticks(y, [b[0] for b in barre])
+    ax2.set(xscale="log", xlabel=f"Tempo per provare tutti i {migliaia(ammessi)} PIN (s)",
+            xlim=(min(b[1] for b in barre) / 3, max(b[1] for b in barre) * 30))
+    fig.tight_layout()
+    fig.savefig(uscita / "misure-pin.pdf")
+    plt.close(fig)
+
+    tentativi = numeri[-1]
+    righe = [
+        ("PIN di sei cifre ammessi", f"{migliaia(ammessi)} su {migliaia(10 ** 6)}"),
+        ("Tentativi alla porta prima del blocco definitivo", str(tentativi)),
+        ("Tempo minimo per farli tutti", durata(int(online[-1]["istante_s"]))),
+        ("Probabilità di indovinare il PIN con un badge clonato", f"1 su {migliaia(ammessi / tentativi)}"),
+        ("Tutti i PIN con SHA-256 (1 thread)", durata(float(offline["SHA-256"]["s_tutti_un_thread"]))),
+        ("Tutti i PIN con Argon2id (1 thread)", durata(float(offline["Argon2id"]["s_tutti_un_thread"]))),
+        (f"Tutti i PIN con Argon2id ({thread} thread)", durata(float(offline["Argon2id"]["s_tutti_tutti_thread"]))),
+    ]
+    corpo = "\n".join(f"{tex(a)} & {tex(b)} \\\\" for a, b in righe[:4])
+    corpo += "\n\\midrule\n" + "\n".join(f"{tex(a)} & {tex(b)} \\\\" for a, b in righe[4:])
+    (uscita / "tabella-pin.tex").write_text(
+        "% File generato da analisi/grafici_misure.py a partire da analisi/dati/pin-*.csv: non modificare a mano.\n"
+        "\\begin{tabular}{@{}lr@{}}\n\\toprule\nGrandezza & Valore \\\\\n\\midrule\n"
+        + corpo + "\n\\bottomrule\n\\end{tabular}\n", encoding="utf-8")
+
+
 def scrivi_ambiente(uscita: Path) -> None:
     """Macro LaTeX con la descrizione del computer delle misure."""
     testo = (DATI / "ambiente.txt").read_text(encoding="utf-8").strip() if (DATI / "ambiente.txt").exists() else "non indicato"
@@ -206,6 +270,10 @@ def main() -> None:
     if (DATI / "campagne-broker.csv").exists():
         tabella_campagne(args.uscita, "campagne-broker.csv", "tabella-campagne-broker.tex")
         scritti.append("tabella-campagne-broker.tex")
+    # Le misure sul PIN vengono da gateway/bench/misura_pin.py, con le dipendenze del gateway.
+    if all((DATI / n).exists() for n in ("pin-spazio.csv", "pin-online.csv", "pin-offline.csv")):
+        figura_pin(args.uscita)
+        scritti += ["misure-pin.pdf", "tabella-pin.tex"]
     scrivi_ambiente(args.uscita)
     for nome in scritti + ["ambiente.tex"]:
         print(f"scritto figure/{nome}")

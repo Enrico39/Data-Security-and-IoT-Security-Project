@@ -1,0 +1,3 @@
+funzione,ripetizioni,s_per_pin_media,s_per_pin_min,s_per_pin_max,pin_ammessi,thread,s_tutti_un_thread,s_tutti_tutti_thread
+SHA-256,5,0.000000374,0.000000371,0.000000377,931757,8,0.348,0.044
+Argon2id,20,0.025464337,0.025113934,0.026462279,931757,8,23726.574,2965.822

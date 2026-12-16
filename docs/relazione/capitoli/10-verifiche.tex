@@ -26,7 +26,28 @@ I test usano un registro simulato con le stesse regole dei contratti, che permet
 
 \section{Misure}
 
-Le misure dei capitoli precedenti (consegna degli eventi, gas dei contratti, prova di inclusione, copie cifrate) e le campagne d'attacco della sezione seguente si ripetono con due comandi: \file{bash docs/relazione/analisi/misura.sh} esegue le misure e salva i dati in file CSV, \file{bash docs/relazione/analisi/genera.sh} ne ricava grafici e tabelle. Non servono Besu, MongoDB né il Raspberry Pi: le misure usano i moduli del backend e la rete simulata di Hardhat; solo la campagna sul broker richiede Docker, per avviare un broker di prova. Le simulazioni usano semi fissi e danno sempre gli stessi risultati; i tempi dipendono dal computer, in questo caso: \AmbienteMisure.
+Le misure dei capitoli precedenti (consegna degli eventi, gas dei contratti, prova di inclusione, copie cifrate), quelle sul PIN di questa sezione e le campagne d'attacco della sezione seguente si ripetono con due comandi: \file{bash docs/relazione/analisi/misura.sh} esegue le misure e salva i dati in file CSV, \file{bash docs/relazione/analisi/genera.sh} ne ricava grafici e tabelle. Non servono Besu, MongoDB né il Raspberry Pi: le misure usano i moduli del backend e del gateway e la rete simulata di Hardhat; solo la campagna sul broker richiede Docker, per avviare un broker di prova. Le simulazioni usano semi fissi e danno sempre gli stessi risultati; i tempi dipendono dal computer, in questo caso: \AmbienteMisure.
+
+\paragraph{Resistenza del PIN.} Il PIN protegge dall'uso di un badge clonato. Uno script del gateway (\file{gateway/bench/misura_pin.py}) misura due attacchi con il codice vero del gateway, senza hardware (tabella~\ref{tab:pin} e figura~\ref{fig:pin}).
+
+Alla porta (minaccia M-03), chi ha clonato un badge prova PIN sbagliati appena i blocchi lo consentono. I blocchi sono quelli del database del gateway, provati con un orologio simulato; il tempo di digitazione e di verifica è trascurato, quindi i tempi sono il minimo possibile per l'attaccante. Dopo il decimo errore consecutivo il badge resta bloccato finché un amministratore non lo sblocca: la probabilità di indovinare è il numero di tentativi diviso per i PIN ammessi, cioè quelli fra cui il gateway sceglie a caso, esclusi date, sequenze, ripetizioni e figure sul tastierino. Un ingresso corretto del titolare del badge azzera gli errori consecutivi, ma ogni serie di tre errori in 10 minuti fa scattare l'allarme del backend, che vede tutte le porte (sezione~\ref{sec:allarmi}).
+
+Sulla copia della scheda di memoria del gateway (minaccia M-04) non ci sono blocchi: chi la copia ottiene i verificatori e prova tutti i PIN ammessi sul proprio computer. Con un hash veloce come SHA-256 la ricerca è immediata; con Argon2id e i parametri del gateway (19~MiB di memoria, due iterazioni) diventa decine di migliaia di volte più lenta, e il sale casuale di ogni verificatore obbliga a ripeterla per ogni addetto. Argon2id rallenta l'attacco ma non lo impedisce: sei cifre sono troppo poche per resistere a una ricerca esaustiva. Per questo il furto della scheda resta la minaccia dominante della DPIA (sezione~\ref{sec:dpia}), e fra gli sviluppi c'è la custodia di chiavi e verificatori in un modulo hardware.
+
+\begin{table}[ht]
+\centering
+\small
+\input{figure/tabella-pin}
+\caption{Attacco al PIN alla porta, con i blocchi del gateway, e sulla copia della scheda di memoria. I tempi della ricerca offline sono misurati sul computer delle misure.}
+\label{tab:pin}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{misure-pin}
+\caption{A sinistra i tentativi alla porta nel tempo fino al blocco definitivo; a destra il tempo per provare tutti i PIN ammessi con SHA-256 e con Argon2id (scala logaritmica).}
+\label{fig:pin}
+\end{figure}
 
 \section{Campagne d'attacco}
 
@@ -58,7 +79,7 @@ Le connessioni non ammesse (C1--C5) sono rifiutate durante la negoziazione TLS, 
 
 \begin{itemize}
   \item \textbf{Catena completa su hardware.} Badge e PIN sul terminale, gateway su Raspberry Pi, broker, backend, MongoDB e Besu: accessi validi e negati, funzionamento offline con invio al ritorno della rete, ancoraggio dei lotti, prova di inclusione, rifiuto di un evento alterato.
-  \item \textbf{Canale mTLS.} Connessione rifiutata senza certificato; nel container del broker sono presenti solo i tre file previsti.
+  \item \textbf{Canale mTLS.} Nel container del broker sono presenti solo i tre file previsti.
   \item \textbf{Copie di sicurezza.} Creazione, prova di ripristino con confronto dei commitment su Besu, riconoscimento dei lotti cancellati dopo la data della copia.
   \item \textbf{Registro degli amministratori.} Raccolta automatica, registrazione di accessi a MongoDB, comandi nei container e modifiche agli utenti; ancoraggio su Besu; rilevazione della cancellazione delle ultime voci e del ripristino di uno stato vecchio.
   \item \textbf{Dashboard.} Accesso con token personali, rifiuto del token unico dopo la creazione del primo utente, revoca immediata con uscita automatica dalla sessione, attribuzione delle azioni alla persona, estrazione per il diritto di accesso.
