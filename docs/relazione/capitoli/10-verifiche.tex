@@ -26,7 +26,7 @@ I test usano un registro simulato con le stesse regole dei contratti, che permet
 
 \section{Misure}
 
-Le misure dei capitoli precedenti (consegna degli eventi, gas dei contratti, prova di inclusione, copie cifrate) e le campagne d'attacco della sezione seguente si ripetono con due comandi: \file{bash docs/relazione/analisi/misura.sh} esegue le misure e salva i dati in file CSV, \file{bash docs/relazione/analisi/genera.sh} ne ricava grafici e tabelle. Non servono Besu, MongoDB, il broker né il Raspberry Pi: le misure usano i moduli del backend e la rete simulata di Hardhat. Le simulazioni usano semi fissi e danno sempre gli stessi risultati; i tempi dipendono dal computer, in questo caso: \AmbienteMisure.
+Le misure dei capitoli precedenti (consegna degli eventi, gas dei contratti, prova di inclusione, copie cifrate) e le campagne d'attacco della sezione seguente si ripetono con due comandi: \file{bash docs/relazione/analisi/misura.sh} esegue le misure e salva i dati in file CSV, \file{bash docs/relazione/analisi/genera.sh} ne ricava grafici e tabelle. Non servono Besu, MongoDB né il Raspberry Pi: le misure usano i moduli del backend e la rete simulata di Hardhat; solo la campagna sul broker richiede Docker, per avviare un broker di prova. Le simulazioni usano semi fissi e danno sempre gli stessi risultati; i tempi dipendono dal computer, in questo caso: \AmbienteMisure.
 
 \section{Campagne d'attacco}
 
@@ -41,6 +41,18 @@ I test automatici controllano che ogni regola si comporti come previsto in un ca
 \end{table}
 
 Nessun attacco contro il sistema riesce, e tutte le operazioni legittime vanno a buon fine (tabella~\ref{tab:campagne}). Le righe R3a e R4a mostrano perché il registro degli amministratori è ancorato su Besu: con la sola catena di hash, chi amministra il server può modificare una voce e ricalcolare la catena, oppure togliere le ultime voci, senza che la verifica se ne accorga. Con l'ancoraggio entrambe le manomissioni sono rilevate, purché riguardino voci già ancorate: restano protette solo dalla catena quelle raccolte dopo l'ultimo ancoraggio (sezione~\ref{sec:adminlog}). Le campagne si ripetono con \file{misura.sh}, insieme alle misure.
+
+\paragraph{Broker.} Una seconda campagna attacca il broker vero. Uno script avvia in Docker un Mosquitto con la stessa immagine e gli stessi file di configurazione e di ACL del progetto, raggiungibile solo dal computer locale; la PKI è di prova, generata con le stesse estensioni della tabella~\ref{tab:pki} e cancellata alla fine con il container. I client usano le stesse impostazioni TLS del backend e del gateway: TLS~1.3 come versione minima e verifica della CA e del nome del broker. Ogni attacco è ripetuto 30 volte con certificati nuovi a ogni prova; l'operazione legittima corrispondente è la connessione di un gateway con un certificato valido o la consegna di un messaggio su un topic consentito.
+
+\begin{table}[ht]
+\centering
+\small
+\input{figure/tabella-campagne-broker}
+\caption{Esito delle campagne d'attacco contro il broker MQTT, con la configurazione mTLS e l'ACL del progetto.}
+\label{tab:campagne-broker}
+\end{table}
+
+Le connessioni non ammesse (C1--C5) sono rifiutate durante la negoziazione TLS, prima di qualsiasi scambio MQTT, e i messaggi su topic non consentiti (C7--C10) non vengono consegnati (tabella~\ref{tab:campagne-broker}). Il broker falso (C6) è un server TLS che presenta il certificato e la chiave di un gateway: il client lo rifiuta, perché le estensioni del certificato di un gateway non ne consentono l'uso come server. Chi sottrae la chiave di un gateway non può quindi impersonare il broker, e chi sottrae quella del broker non può collegarsi come client (C4).
 
 \section{Prove con i servizi reali}
 

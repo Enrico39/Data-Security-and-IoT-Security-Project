@@ -75,7 +75,7 @@ Il broker non accetta client anonimi. Un file di controllo degli accessi (ACL) s
   \item ogni \textbf{gateway}, riconosciuto dal proprio identificativo, può solo pubblicare i propri eventi e leggere le proprie conferme e la propria policy.
 \end{itemize}
 
-Un gateway compromesso non può quindi né leggere gli eventi degli altri gateway, né pubblicare a loro nome, né falsificare una policy. Anche se riuscisse a pubblicare su un topic altrui, il backend scarterebbe l'evento, perché il \file{gateway_id} nell'evento deve coincidere con quello del topic e la firma deve essere della chiave registrata per quel gateway.
+Un gateway compromesso non può quindi né leggere gli eventi degli altri gateway, né pubblicare a loro nome, né falsificare una policy. Anche se riuscisse a pubblicare su un topic altrui, il backend scarterebbe l'evento, perché il \file{gateway_id} nell'evento deve coincidere con quello del topic e la firma deve essere della chiave registrata per quel gateway. Le difese del canale e dell'ACL sono state provate con attacchi ripetuti contro il broker reale (tabella~\ref{tab:campagne-broker}).
 
 \section{Esposizione dei servizi}
 

@@ -28,7 +28,8 @@ backend/
 │       └── memory-store.js   archivio in memoria per i test
 ├── test/                     test automatici (node:test), senza servizi esterni
 ├── bench/                    misure e campagne d'attacco per la relazione (prove di inclusione,
-│                             copie cifrate, consegna degli eventi); vedi docs/relazione/analisi/misura.sh
+│                             copie cifrate, consegna degli eventi, broker mTLS in Docker);
+│                             vedi docs/relazione/analisi/misura.sh
 ├── test-mongo/               test d'integrazione su MongoDB, in un database temporaneo
 ├── scripts/
 │   ├── replay-vectors.js     gateway simulato: pubblica docs/test-vectors sul broker

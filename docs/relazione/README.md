@@ -18,7 +18,7 @@ Sorgenti LaTeX della relazione di gruppo. Il PDF non è nel repository: ognuno l
 
 ## Misure e figure
 
-Le misure (gas dei contratti, prova di inclusione, copie cifrate, simulazione della consegna degli eventi) e le campagne d'attacco non richiedono Besu, MongoDB, il broker né il Raspberry Pi, ma servono le dipendenze installate in `backend/` e `blockchain/` (`npm ci`). Dalla radice del repository:
+Le misure (gas dei contratti, prova di inclusione, copie cifrate, simulazione della consegna degli eventi) e le campagne d'attacco non richiedono Besu, MongoDB né il Raspberry Pi, ma servono le dipendenze installate in `backend/` e `blockchain/` (`npm ci`). Solo la campagna sul broker richiede Docker attivo: avvia un Mosquitto di prova con la configurazione del progetto su `127.0.0.1:18883` (o sulla porta in `CAMPAGNA_MTLS_PORTA`), con una PKI temporanea, e alla fine cancella container e chiavi senza toccare i servizi del progetto; se Docker è spento viene saltata. Dalla radice del repository:
 
 ```bash
 bash docs/relazione/analisi/misura.sh
@@ -32,7 +32,7 @@ I grafici e le tabelle generate si ricavano dai dati del repository: quelli del 
 bash docs/relazione/analisi/genera.sh
 ```
 
-La prima volta lo script crea un ambiente Python separato in `analisi/.venv` (escluso da Git) e vi installa le librerie di `requirements.txt`. Servono Python 3.9 o successivo e il modulo `venv` (su Ubuntu: `sudo apt install python3-venv`). I PDF e i file `.tex` generati in `figure/` (`tabella-gas.tex`, `ambiente.tex`) vanno nel repository, così la relazione si compila anche senza rigenerarli.
+La prima volta lo script crea un ambiente Python separato in `analisi/.venv` (escluso da Git) e vi installa le librerie di `requirements.txt`. Servono Python 3.9 o successivo e il modulo `venv` (su Ubuntu: `sudo apt install python3-venv`). I PDF e i file `.tex` generati in `figure/` (`tabella-gas.tex`, `tabella-campagne.tex`, `tabella-campagne-broker.tex`, `ambiente.tex`) vanno nel repository, così la relazione si compila anche senza rigenerarli.
 
 ## Compilare
 

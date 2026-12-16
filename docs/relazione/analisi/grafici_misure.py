@@ -11,7 +11,10 @@ cartella delle figure:
 - misure-copie.pdf: dimensione e tempi delle copie cifrate;
 - misure-consegna.pdf: completamento della consegna degli eventi con la sola
   conferma del broker e con la conferma applicativa;
-- tabella-campagne.tex: esito delle campagne d'attacco (inclusa dal capitolo 10);
+- tabella-campagne.tex: esito delle campagne d'attacco contro il backend
+  (inclusa dal capitolo 10);
+- tabella-campagne-broker.tex: esito delle campagne d'attacco contro il broker
+  (inclusa dal capitolo 10), se esiste dati/campagne-broker.csv;
 - ambiente.tex: descrizione del computer su cui sono state fatte le misure.
 
 I numeri delle tabelle e dei grafici sono quelli dei CSV: questo script non
@@ -159,9 +162,9 @@ def tex(testo: str) -> str:
     return testo
 
 
-def tabella_campagne(uscita: Path) -> None:
-    """Tabella LaTeX dell'esito delle campagne d'attacco."""
-    righe = leggi("campagne.csv")
+def tabella_campagne(uscita: Path, nome_csv: str, nome_tex: str) -> None:
+    """Tabella LaTeX dell'esito di una campagna d'attacco."""
+    righe = leggi(nome_csv)
     corpo = []
     area_precedente = None
     for r in righe:
@@ -170,8 +173,8 @@ def tabella_campagne(uscita: Path) -> None:
         area_precedente = r["area"]
         corpo.append(f"{r['id']} & {tex(r['attacco'])} & {tex(r['difesa'])} & "
                      f"{r['attacchi_riusciti']}/{r['prove']} & {r['legittime_riuscite']}/{r['prove']} \\\\")
-    (uscita / "tabella-campagne.tex").write_text(
-        "% File generato da analisi/grafici_misure.py a partire da analisi/dati/campagne.csv: non modificare a mano.\n"
+    (uscita / nome_tex).write_text(
+        f"% File generato da analisi/grafici_misure.py a partire da analisi/dati/{nome_csv}: non modificare a mano.\n"
         "\\begin{tabularx}{\\textwidth}{@{}lLLcc@{}}\n\\toprule\n"
         " & Attacco & Difesa & Attacco riuscito & Legittima riuscita \\\\\n\\midrule\n"
         + "\n".join(corpo) + "\n\\bottomrule\n\\end{tabularx}\n", encoding="utf-8")
@@ -197,9 +200,14 @@ def main() -> None:
     figura_prove(args.uscita)
     figura_copie(args.uscita)
     figura_consegna(args.uscita)
-    tabella_campagne(args.uscita)
+    tabella_campagne(args.uscita, "campagne.csv", "tabella-campagne.tex")
+    scritti = ["misure-gas.pdf", "tabella-gas.tex", "misure-prove.pdf", "misure-copie.pdf", "misure-consegna.pdf", "tabella-campagne.tex"]
+    # La campagna sul broker richiede Docker: la tabella si rigenera solo se ci sono i dati.
+    if (DATI / "campagne-broker.csv").exists():
+        tabella_campagne(args.uscita, "campagne-broker.csv", "tabella-campagne-broker.tex")
+        scritti.append("tabella-campagne-broker.tex")
     scrivi_ambiente(args.uscita)
-    for nome in ["misure-gas.pdf", "tabella-gas.tex", "misure-prove.pdf", "misure-copie.pdf", "misure-consegna.pdf", "tabella-campagne.tex", "ambiente.tex"]:
+    for nome in scritti + ["ambiente.tex"]:
         print(f"scritto figure/{nome}")
 
 
