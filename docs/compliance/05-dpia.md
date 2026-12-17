@@ -165,7 +165,7 @@ Il piano agisce soprattutto sulla **rilevabilità** e sull'**attribuzione** degl
 | Account nominativi per gli amministratori di MongoDB | Accesso illegittimo (M-12) | Amministratori di sistema | Media |
 | Protezione delle chiavi sul gateway (cifratura della microSD o modulo sicuro) | Accesso illegittimo (M-04) | Sviluppo del gateway | Media |
 | Chiave publisher di Besu in un modulo hardware; replica del database e più nodi Besu | Modifica e scomparsa (M-17, M-18) | Amministratori di sistema | Bassa nel prototipo |
-| Badge DESFire con autenticazione AES; misura fisica contro l'ingresso al seguito | Biosicurezza (M-01, M-15) | Titolare | Fuori dal prototipo |
+| Badge DESFire con autenticazione AES; misura fisica contro l'ingresso al seguito | Biosicurezza (M-01, M-02, M-15) | Titolare | Fuori dal prototipo |
 
 **Limite accettato.** Le chiavi del gateway (`K_pseud` e chiave di firma) non hanno copie di sicurezza, perché una copia sarebbe un altro punto da cui sottrarle. Se il gateway va perso, si rigenerano le chiavi e si registrano di nuovo gli addetti: i nuovi eventi avranno pseudonimi diversi. Gli eventi già registrati restano attribuibili, perché il responsabile della biosicurezza annota nell'elenco lo pseudonimo di ogni addetto ([procedura 2.1](07-procedure.md#21-autorizzazione-di-un-nuovo-addetto)).
 

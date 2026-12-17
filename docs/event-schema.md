@@ -198,7 +198,8 @@ La policy è un documento JSON firmato dal backend con una chiave dedicata (`ES2
 - **Revoca:** si imposta `active: false` (oppure si rimuove lo pseudonimo) e si emette una nuova versione. Ogni revoca incrementa `version`.
 - **Scadenza:** oltre `expires_at` il gateway nega tutti gli accessi con `POLICY_EXPIRED`. È questo che limita per quanto tempo un gateway disconnesso può continuare ad applicare una policy vecchia, ignorando revoche avvenute nel frattempo.
 - **Verifica sul gateway:** firma valida, `version` maggiore di quella installata, `expires_at` nel futuro. Altrimenti il documento viene scartato.
-- **Ancoraggio:** la policy contiene pseudonimi, quindi per ogni versione il backend registra nel contratto `PolicyRegistry` un commitment con valore casuale segreto, come per i lotti (§8), e non l'hash diretto del documento. Il gateway non deve parlare con la blockchain.
+- **Tracciabilità:** quando installa una nuova versione, il gateway emette l'evento firmato `POLICY_APPLIED`, e ogni evento riporta `policy_version` e `policy_hash` della policy in vigore. Gli eventi finiscono nei lotti ancorati (§8), quindi la versione applicata a ogni accesso resta verificabile senza un contratto dedicato. Il gateway non parla con la blockchain e sulla catena non finisce la policy, che contiene pseudonimi.
+- **Pubblicazione:** `npm run publish-policy -- <gateway_id> <policy.json>` (in `backend/`) firma e pubblica la policy; il gateway la verifica con la chiave pubblica configurata.
 
 ---
 
@@ -212,7 +213,7 @@ Per ogni evento ricevuto, nell'ordine:
 4. **Duplicati:** se `(gateway_id, seq)` è già presente con lo stesso contenuto, si scarta senza errore e si riconferma l'ack; se è presente con contenuto **diverso**, è un'anomalia grave da segnalare. Se `seq` è già stato confermato ma l'evento non è più presente, perché cancellato alla scadenza della conservazione (§8.4), una nuova copia è un **replay**: si rifiuta e si riconferma l'ack.
 5. **Buchi:** se `seq` salta dei valori, l'evento si accetta ma il buco viene segnalato finché non arrivano i mancanti.
 6. **Tempo:** `ts` non può essere nel futuro oltre una tolleranza (es. 2 minuti). Gli eventi `online: false` possono essere vecchi.
-7. **Policy:** `(policy_version, policy_hash)` deve corrispondere a una versione emessa.
+7. **Policy:** `(policy_version, policy_hash)` deve corrispondere a una versione emessa. Controllo non ancora attivo (vedi i limiti noti in `backend/README.md`): i due campi restano comunque nell'evento firmato e ancorato, quindi la verifica si può fare a posteriori.
 
 Gli eventi che superano i controlli vengono salvati integralmente (busta compresa) in MongoDB e accodati al lotto corrente. La collezione degli eventi ha un **indice univoco** su `(event.gateway_id, event.seq)`: un inserimento duplicato fallisce a livello di database, e il backend lo tratta come il caso 4 dei controlli. Per ogni evento il backend registra separatamente tre istanti: **ricezione**, **verifica** e **ancoraggio confermato** (transazione inclusa in un blocco). Finché l'ancoraggio non è confermato, l'evento è protetto solo dalla firma del gateway: questa finestra va dichiarata nella documentazione.
 
@@ -254,7 +255,7 @@ Senza il nonce il commitment non si può ricollegare agli eventi, nemmeno da chi
 
 ### 8.4 Conservazione e cancellazione
 
-Allo scadere del periodo di conservazione (`RETENTION_SECONDS`, da fissare nel registro dei trattamenti), il backend cancella gli eventi del lotto **e il nonce**, poi chiama `eraseBatch(batchId)`. L'ordine è vincolante: il registro non deve mai dichiarare cancellato un lotto i cui dati esistono ancora. Implementazione in `backend/src/anchor/retention.js`. Il commitment resta sulla catena come traccia tecnica, ormai priva di capacità identificativa. Il registro attesta da quale momento il lotto non è più trattabile.
+Allo scadere del periodo di conservazione (`RETENTION_SECONDS`: 12 mesi in esercizio, come motivato nel registro dei trattamenti; 5 minuti nella demo), il backend cancella gli eventi del lotto **e il nonce**, poi chiama `eraseBatch(batchId)`. L'ordine è vincolante: il registro non deve mai dichiarare cancellato un lotto i cui dati esistono ancora. Implementazione in `backend/src/anchor/retention.js`. Il commitment resta sulla catena come traccia tecnica, ormai priva di capacità identificativa. Il registro attesta da quale momento il lotto non è più trattabile.
 
 Unica eccezione: i lotti coperti da un blocco di conservazione attivo, creato con motivazione dalla dashboard per un'indagine su un incidente, restano finché il blocco non è revocato (art. 17, par. 3, lett. e, GDPR).
 
@@ -276,15 +277,17 @@ Un accesso a un lotto già cancellato non viene rifiutato ma registrato con `aft
 
 ---
 
-## 9. Punti da decidere insieme
+## 9. Decisioni e punti aperti
 
-Già decisi nella riunione dell'11 novembre: servizio del gateway in Python, backend Node.js + Express con MongoDB, MQTT con mTLS e QoS 1, conferma applicativa e deduplicazione per ID, prima prova di firma in DER.
+Decisi: servizio del gateway in Python, backend Node.js + Express con MongoDB, MQTT con mTLS e QoS 1, conferma applicativa e deduplicazione per ID, firma in DER.
+
+1. **Chiavi sul Pi:** chiave di firma ECDSA e `K_pseud` su file con permessi `0600`, senza copie di sicurezza. Il limite è dichiarato nel modello delle minacce (M-04) e nella DPIA; il secure element (es. ATECC608) è un'evoluzione.
+2. **Registrazione:** badge e PIN (verificatore Argon2id) si registrano solo sul Pi con `provision.py`; il backend conosce pseudonimi e ruoli, non UID e PIN.
+3. **Parametri:** finestre di un'ora in esercizio e 60 secondi in demo (§8.1); conservazione di 12 mesi (§8.4); tolleranza di 2 minuti sull'orario degli eventi (§7).
+4. **Prestazioni sul Pi Zero W:** misurate sull'hardware reale, vedi `gateway/README.md`.
 
 Restano aperti:
 
-1. **Conservazione delle chiavi sul Pi:** chiave di firma ECDSA e `K_pseud` su file con permessi ristretti, oppure su un secure element (es. ATECC608)? Il limite va dichiarato.
-2. **Enrollment:** badge e PIN (verificatore Argon2id) si registrano localmente sul Pi; al backend arrivano solo pseudonimo e ruolo?
-3. **Più terminali:** uno o più terminali per gateway nella demo?
-4. **Parametri:** durata delle finestre (§8.1; 60 secondi in sviluppo e demo, un'ora proposta per l'esercizio), periodo di conservazione dei lotti (§8.4; 5 minuti in demo, valore di esercizio da motivare nel registro dei trattamenti), validità della policy, tolleranza sull'orario.
-5. **Prestazioni sul Pi Zero W:** tempi di firma ECDSA, canonicalizzazione e Argon2id da misurare sull'hardware reale.
-6. **Challenge del badge fallita:** il terminale segnala `BADGE_FAIL` senza un UID affidabile, quindi non c'è uno pseudonimo da registrare. Serve un evento di sistema (per esempio `BADGE_REJECTED`, senza `subject`) per contare i tentativi con carte incompatibili o clonate male?
+1. **Durata della policy offline:** oggi 24 ore (§6), senza rinnovo automatico; durata definitiva e rinnovo sono da concordare (`TODO.md`).
+2. **Più terminali:** uno o più terminali per gateway nella demo?
+3. **Challenge del badge fallita:** il terminale segnala `BADGE_FAIL` senza un UID affidabile, quindi non c'è uno pseudonimo da registrare. Serve un evento di sistema (per esempio `BADGE_REJECTED`, senza `subject`) per contare i tentativi con carte incompatibili o clonate male?

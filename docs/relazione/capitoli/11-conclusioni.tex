@@ -15,7 +15,7 @@ Anche chi amministra il sistema è tracciato, e i dati si recuperano da copie ci
 \section{Limiti}
 
 \begin{itemize}
-  \item Il badge MIFARE Classic è clonabile; il secondo fattore ne limita l'effetto.
+  \item Il badge MIFARE Classic è clonabile; il secondo fattore ne limita l'effetto. L'attacco più semplice resta quindi il badge clonato insieme al PIN osservato mentre viene digitato: il sistema non lo impedisce, ma lo rende rilevabile e attribuibile.
   \item Nessuna misura del varco impedisce l'ingresso al seguito di un addetto né la condivisione volontaria di badge e PIN.
   \item La rete Besu e il database hanno un solo nodo; la chiave del publisher è in un file sul server.
   \item L'account amministrativo di MongoDB è unico: l'attribuzione alla persona è organizzativa.
