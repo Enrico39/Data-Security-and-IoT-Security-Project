@@ -361,6 +361,38 @@ sed -i '/^# Rete Besu locale/d; /^BESU_/d; /^ANCHOR_ADDRESS=/d' .env
 bash scripts/setup-besu.sh
 ```
 
+## Policy dei gateway gestite dal backend
+
+La policy dice chi può entrare da un gateway: pseudonimi con ruolo e stato (attivo o revocato) e turni per ruolo (`docs/event-schema.md` §6). Per ogni gateway con un file `infra/policy/gateways/<gateway_id>.json` (escluso da Git, permessi `0600`, perché contiene pseudonimi) il backend:
+
+- la **firma** con la chiave delle policy (`infra/policy/policy.key`, creata da `scripts/setup-policy-key.sh`) e la **pubblica** come messaggio conservato dal broker su `ac/v1/<gateway_id>/policy`, appena si avvia;
+- la **rinnova** ogni 6 ore con validità 72 ore (`POLICY_RENEW_HOURS` e `POLICY_VALID_HOURS` in `.env`): finché il gateway è collegato la policy non scade mai; se resta isolato, il varco si chiude al più tardi dopo 72 ore, così non applica all'infinito una policy che ignora le revoche;
+- la **ripubblica entro 10 secondi** da ogni modifica del file, quindi una revoca parte subito.
+
+La versione è l'istante di emissione in secondi: è sempre più alta delle versioni locali create da `provision.py` sul Pi e cresce anche fra un riavvio e l'altro. Un gateway senza file continua a usare la sua policy locale, e per lui si può ancora usare `npm run publish-policy`; per un gateway gestito lo script si rifiuta.
+
+Il file si modifica solo con questi comandi, che annotano ogni modifica nel registro degli amministratori con lo pseudonimo abbreviato:
+
+```bash
+npm run policy -- import gw-01 <file>            # importa la policy esportata dal Pi
+npm run policy -- list gw-01                     # regole e addetti (pseudonimi abbreviati)
+npm run policy -- revoke gw-01 <pseudonimo>      # revoca (bastano i primi 12 caratteri)
+npm run policy -- activate gw-01 <pseudonimo>    # riattiva
+npm run policy -- shift gw-01 --role technician --from 08:00 --to 16:00 --days 1,2,3,4,5
+npm run policy -- shift gw-01 --role technician --closed
+```
+
+**Prima importazione e nuovi addetti.** Badge e PIN si registrano sul Pi con `provision.py add-operator`, perché pseudonimo e verificatore del PIN si calcolano con chiavi che restano sul Pi. Dopo la registrazione si esporta la policy del Pi e la si importa nel backend: la prima volta il file nasce uguale alla policy del Pi; le volte successive si aggiungono solo gli addetti nuovi, e quelli già presenti restano come nel backend (un revocato non torna attivo). Sul Pi, dalla cartella del progetto:
+
+```bash
+cd gateway
+python3 -c "import sqlite3; print(sqlite3.connect('data/gateway.db').execute('SELECT policy_json FROM policy_state').fetchone()[0])" > ~/policy-gw-01.json
+```
+
+Poi sul PC: `scp <utente>@<IP_PI>:~/policy-gw-01.json /tmp/`, `npm run policy -- import gw-01 /tmp/policy-gw-01.json` e infine si cancella il file su entrambi (`rm`), perché contiene pseudonimi. Senza importazione, un addetto registrato sul Pi perde l'accesso al primo rinnovo.
+
+Una revoca fatta solo sul Pi con `provision.py revoke` vale subito ma viene sostituita dalla policy successiva del backend: per un gateway gestito si revoca **sempre anche** con `npm run policy -- revoke`.
+
 ## Collegamento del Raspberry Pi
 
 Per collegare il gateway reale (`gw-01`) al backend e alla blockchain su un qualsiasi PC del gruppo, la procedura completa è in [`docs/guida-integrazione-gateway.md`](../docs/guida-integrazione-gateway.md): registrazione della chiave pubblica e dell'utente MQTT del Pi, tunnel SSH e prova dall'accesso alla verifica on-chain.
@@ -403,6 +435,7 @@ Eseguita il 25/11/2026 con Mosquitto 2.1.2, MongoDB 8.0.38 e i vettori di `docs/
 | Scadenza della CRL | La lista di revoca vale un anno, come i certificati. Il broker la legge all'avvio. | `pki-mtls.sh revoke` riavvia il broker da solo. Prima della scadenza rigenerare la CRL con `bash scripts/pki-mtls.sh crl`, oppure l'intera PKI con `setup-mtls.sh`: con una CRL scaduta il broker rifiuta tutti i client. |
 | Algoritmo degli hash MQTT | `mosquitto_passwd` 2.1 dichiara Argon2id come predefinito, ma l'immagine ufficiale `2.1.2-alpine` non lo supporta: con `-H argon2id` restituisce `Unable to hash password` e, senza `-H`, ripiega senza avvisi su PBKDF2-SHA512 con 1000 iterazioni. Si usa quindi `-H sha512-pbkdf2` in modo esplicito. | Le iterazioni proteggono soprattutto password scelte da persone. Qui le password sono casuali da 32 caratteri alfanumerici (circa 190 bit), non indovinabili per tentativi. Rigenerare con Argon2id quando l'immagine ufficiale lo supporterà. |
 | Permessi del file `acl` | Mosquitto avvisa che il file è leggibile da tutti e non appartiene all'utente `mosquitto`, e che versioni future lo rifiuteranno. | Il file non contiene segreti ed è versionato. Da sistemare insieme ai permessi degli altri file di configurazione del broker. |
+| Policy di un gateway con il backend spento | Il backend rinnova le policy solo mentre è avviato. | Con il backend spento per più di 72 ore i gateway gestiti chiudono il varco (`POLICY_EXPIRED`); all'avvio il backend ripubblica subito. Per la demo basta avviare il backend. |
 | Controllo della policy | La policy si firma e si pubblica con `npm run publish-policy` e il gateway la verifica, ma il backend non controlla ancora che `policy_version` e `policy_hash` di ogni evento corrispondano a una versione emessa (§7, punto 7). | I due campi sono nell'evento firmato e ancorato, quindi il controllo si può fare a posteriori. Da aggiungere registrando nel backend le versioni pubblicate. |
 | Un solo validatore Besu | La rete della demo ha un solo nodo validatore: se si ferma, non si producono blocchi. QBFT tollera guasti o comportamenti malevoli solo con almeno 4 validatori. | Sufficiente per dimostrare permissioning e ancoraggio sul PC di sviluppo. In un consorzio reale ogni organizzazione gestirebbe almeno un validatore, in UE. |
 | Chiavi degli account Besu in `.env` | Amministratore e publisher hanno chiavi software nello stesso file, sul PC di sviluppo. | In produzione la chiave di amministrazione starebbe fuori dal server del backend e quella del publisher in un modulo hardware (HSM). |

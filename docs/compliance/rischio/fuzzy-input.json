@@ -214,7 +214,7 @@
       "U": "N",
       "gravita": 4,
       "controllabilita": 2,
-      "fattibilita_perche": "Il gateway deve essere offline e la policy ancora valida (24 ore).",
+      "fattibilita_perche": "Il gateway deve essere offline e la policy ancora valida (al più 72 ore).",
       "impatto_perche": "Ingresso di una persona non più autorizzata; finestra limitata dalla scadenza della policy."
     },
     {

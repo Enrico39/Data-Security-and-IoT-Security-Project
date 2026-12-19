@@ -266,12 +266,12 @@ docker compose -f docker-compose.yml -f docker-compose.mtls.yml up -d --force-re
 
 - **Badge e PIN restano salvati sulla Pi:** operatori, badge e hash Argon2id dei PIN (6 cifre) sono in `gateway/data/gateway.db` e **non scadono** né vanno riregistrati a ogni riavvio. Ogni Raspberry Pi ha però il proprio database locale (`gateway.db` + `k_pseud.bin`): se si cambia Pi (es. da `gw-01` a `gw-02`), i badge vanno registrati anche sull'altra Pi con `provision.py add-operator --id <op> --uid <UID_HEX> --role technician` (genera un PIN casuale sicuro di 6 cifre) oppure aggiungendo `--pin <6_cifre>` non banale.
 - **Blocco definitivo dopo 10 errori PIN consecutivi:** dopo i backoff temporanei (3 → 60 s, 6 → 5 min, 9 → 15 min), al 10° errore consecutivo l'operatore resta bloccato definitivamente (`PIN_LOCKED`, rif. FIPS 201-3). Per sbloccarlo dalla Pi: `provision.py unlock --id <op>` (oppure `--uid <UID_HEX>`).
-- **La policy scade dopo 24 ore (fail-closed):** per limitare la finestra offline in caso di revoca di un operatore, la policy locale ha un campo `expires_at` (default 24 h da `provision.py init`). Nota: `add-operator` e `set-shift` **non** rinnovano `expires_at`. Se al momento della demo/esame il varco risponde `POLICY_EXPIRED`, rinnovare la policy inviandone una nuova firmata dal backend via MQTT (con `version` strettamente maggiore di quella attuale e nuovo `expires_at`):
+- **La policy scade (fail-closed) e la rinnova il backend:** la policy ha un campo `expires_at`, così un gateway isolato non applica all'infinito una policy che ignora le revoche. Per i gateway gestiti dal backend (file `backend/infra/policy/gateways/<gateway_id>.json`, sezione "Policy dei gateway gestite dal backend" del README del backend) il backend la ripubblica all'avvio e ogni 6 ore con validità 72 ore: **per la demo basta avviare il backend**. La prima volta si importa la policy del Pi:
   ```bash
   cd ~/progetto/backend
-  npm run publish-policy -- <gateway_id> <percorso_policy.json>
+  npm run policy -- import gw-01 /tmp/policy-gw-01.json
   ```
-  Il gateway la verifica in ES256 e la applica al volo senza riavviarsi.
+  Per un gateway non gestito dal backend la policy locale vale quanto impostato da `provision.py init` (`--valid-hours`, predefinito 24) e `add-operator`/`set-shift` non rinnovano `expires_at`: si rinnova a mano con `npm run publish-policy -- <gateway_id> <percorso_policy.json>`.
 - **Aggiornamento da certificati mTLS precedenti:** se `ca.key` si trova ancora in `backend/infra/mosquitto/certs/`, spostarla fuori dal container senza rigenerare i certificati:
   ```bash
   cd ~/progetto/backend

@@ -57,7 +57,7 @@ Stato aggiornato al **19 dicembre 2026**.
 *(Il montaggio hardware resta quello definitivo collaudato il 2 dicembre in [docs/hardware/current_wiring.md](docs/hardware/current_wiring.md): nessun altro componente fisico da aggiungere.)*
 
 - [ ] **Hardening opzionale su `terminal_2fa.ino`** (da [firmware/terminal_2fa/security_review.md](firmware/terminal_2fa/security_review.md)): valutare Watchdog Timer hardware (`avr/wdt.h`) e comportamento sulla 7ª cifra (ignorarla invece di annullare la sessione).
-- [ ] **Durata e rinnovo della policy offline (`expires_at`) — da decidere:** oggi `provision.py init` imposta 24 ore (fail-closed alla scadenza) e `add-operator`/`set-shift` non rinnovano `expires_at`. Concordare la durata della finestra offline da dichiarare nella relazione (compromesso tra continuità operativa e finestra massima di esposizione delle revoche, es. 24–72 h con rinnovo periodico automatico quando il varco è online) e la procedura operativa per la demo d'esame.
+- [x] **Durata e rinnovo della policy offline (`expires_at`) — decisi:** validità 72 ore e rinnovo automatico dal backend ogni 6 ore per i gateway gestiti (`backend/src/policy-renewer.js`, `npm run policy`, README del backend). Situazione precedente: oggi `provision.py init` imposta 24 ore (fail-closed alla scadenza) e `add-operator`/`set-shift` non rinnovano `expires_at`. Concordare la durata della finestra offline da dichiarare nella relazione (compromesso tra continuità operativa e finestra massima di esposizione delle revoche, es. 24–72 h con rinnovo periodico automatico quando il varco è online) e la procedura operativa per la demo d'esame.
 
 ---
 

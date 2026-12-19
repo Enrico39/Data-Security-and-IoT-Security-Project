@@ -33,6 +33,9 @@ const REQUIRED = [
  *   null se la cancellazione a scadenza è disattivata.
  * @property {{ threshold: number, windowMs: number }} pinAlert - Soglia e
  *   intervallo dell'allarme per PIN errati ripetuti (src/alerts.js).
+ * @property {{ keyPath: string, kid: string, dir: string, validityMs: number, renewMs: number } | null} policy
+ *   Policy dei gateway gestite dal backend (src/policy-renewer.js); null se
+ *   manca la chiave di firma delle policy.
  */
 
 /** Variabili richieste quando l'ancoraggio è attivo (ANCHOR_ADDRESS presente). */
@@ -121,6 +124,29 @@ export function loadConfig(env) {
     };
   }
 
+  // Policy dei gateway gestite dal backend (src/policy-renewer.js): attive se
+  // esiste la chiave di firma (scripts/setup-policy-key.sh). Ogni policy vale
+  // POLICY_VALID_HOURS (72) e si ripubblica ogni POLICY_RENEW_HOURS (6): la
+  // validità limita per quanto tempo un gateway isolato dalla rete applica
+  // una policy vecchia, ignorando revoche avvenute nel frattempo.
+  const policyKey = env.POLICY_SIGNING_KEY
+    || fileURLToPath(new URL('../infra/policy/policy.key', import.meta.url));
+  let policy = null;
+  if (existsSync(policyKey)) {
+    const validityHours = positiveInteger(env, 'POLICY_VALID_HOURS', 72);
+    const renewHours = positiveInteger(env, 'POLICY_RENEW_HOURS', 6);
+    if (renewHours >= validityHours) {
+      throw new Error('POLICY_RENEW_HOURS deve essere minore di POLICY_VALID_HOURS');
+    }
+    policy = {
+      keyPath: policyKey,
+      kid: env.POLICY_KEY_ID || 'policy-2026-01',
+      dir: env.POLICY_DIR || fileURLToPath(new URL('../infra/policy/gateways', import.meta.url)),
+      validityMs: validityHours * 3600 * 1000,
+      renewMs: renewHours * 3600 * 1000,
+    };
+  }
+
   // Configurazione mTLS facoltativa per MQTT (obbligatoria se MQTT_URL usa mqtts://).
   const tlsVars = [env.MQTT_CA_CERT, env.MQTT_CLIENT_CERT, env.MQTT_CLIENT_KEY];
   const anyTlsVar = tlsVars.some((v) => v !== undefined && v !== '');
@@ -153,6 +179,7 @@ export function loadConfig(env) {
     retentionMs,
     pinAlert,
     api,
+    policy,
   };
 }
 

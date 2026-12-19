@@ -20,10 +20,11 @@
  *   vengono scartati.
  *
  * Una terza fonte sono le modifiche agli utenti della dashboard
- * (scripts/api-user.js): ogni creazione e revoca di un utente è un atto
- * dell'amministratore e finisce nel registro, con l'account di sistema che
- * l'ha eseguita. Lo script le deposita in un file d'attesa e la raccolta le
- * collega alla catena.
+ * (scripts/api-user.js) e alle policy dei gateway (scripts/policy.js): ogni
+ * creazione e revoca di un utente e ogni modifica di chi può entrare è un
+ * atto dell'amministratore e finisce nel registro, con l'account di sistema
+ * che l'ha eseguita. Gli script le depositano in un file d'attesa e la
+ * raccolta le collega alla catena.
  *
  * Ogni voce contiene l'hash della precedente (`prev`) e il proprio (`hash`),
  * calcolato sulla forma canonica RFC 8785 della voce senza `hash`: modificare,
@@ -46,8 +47,8 @@ const MONGO_AUTH_FAILED = 5286307;
  * Voce del registro, prima del collegamento alla catena.
  * @typedef {object} AdminAccess
  * @property {string} at - Istante dell'accesso (ISO 8601, UTC).
- * @property {'mongodb'|'docker'|'api-user'} source - Fonte da cui è stato ricavato.
- * @property {'login_ok'|'login_failed'|'exec'|'user_add'|'user_revoke'} action - Tipo di accesso.
+ * @property {'mongodb'|'docker'|'api-user'|'policy'} source - Fonte da cui è stato ricavato.
+ * @property {'login_ok'|'login_failed'|'exec'|'user_add'|'user_revoke'|'policy_import'|'policy_revoke'|'policy_activate'|'policy_shift'} action - Tipo di accesso.
  * @property {string|null} account - Utente MongoDB, se noto.
  * @property {string|null} db - Database di autenticazione, se noto.
  * @property {string|null} client - Indirizzo di provenienza, se noto.
@@ -189,9 +190,34 @@ export function userChangeEntry({ action, userId, role, account, at = new Date()
   return entry;
 }
 
+/** Modifiche alle policy dei gateway ammesse nel registro (scripts/policy.js). */
+export const POLICY_ACTIONS = ['policy_import', 'policy_revoke', 'policy_activate', 'policy_shift'];
+
 /**
- * Legge una voce dal file d'attesa delle modifiche agli utenti. Le righe
- * non valide vengono scartate.
+ * Voce per una modifica alla policy di un gateway. La descrizione contiene
+ * al più lo pseudonimo abbreviato, mai quello completo.
+ * @param {{ action: string, description: string, account: string, at?: Date, salt?: string }} opts
+ * @returns {AdminAccess}
+ */
+export function policyChangeEntry({ action, description, account, at = new Date(), salt }) {
+  if (!POLICY_ACTIONS.includes(action)) throw new Error(`azione di policy non ammessa: ${action}`);
+  const entry = {
+    at: at.toISOString(),
+    source: 'policy',
+    action,
+    account,
+    db: null,
+    client: null,
+    container: null,
+    command: description,
+  };
+  entry.raw = canonicalSha256({ ...entry, salt });
+  return entry;
+}
+
+/**
+ * Legge una voce dal file d'attesa delle modifiche agli utenti e alle
+ * policy. Le righe non valide vengono scartate.
  * @param {string} line
  * @returns {AdminAccess|null}
  */
@@ -202,7 +228,9 @@ export function parsePendingLine(line) {
   } catch {
     return null;
   }
-  const ok = e && e.source === 'api-user' && ['user_add', 'user_revoke'].includes(e.action)
+  const ammessa = (e?.source === 'api-user' && ['user_add', 'user_revoke'].includes(e.action))
+    || (e?.source === 'policy' && POLICY_ACTIONS.includes(e.action));
+  const ok = e && ammessa
     && typeof e.at === 'string' && !Number.isNaN(Date.parse(e.at))
     && typeof e.account === 'string' && typeof e.command === 'string'
     && typeof e.raw === 'string' && /^[0-9a-f]{64}$/.test(e.raw);

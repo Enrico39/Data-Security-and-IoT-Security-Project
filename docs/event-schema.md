@@ -199,7 +199,8 @@ La policy è un documento JSON firmato dal backend con una chiave dedicata (`ES2
 - **Scadenza:** oltre `expires_at` il gateway nega tutti gli accessi con `POLICY_EXPIRED`. È questo che limita per quanto tempo un gateway disconnesso può continuare ad applicare una policy vecchia, ignorando revoche avvenute nel frattempo.
 - **Verifica sul gateway:** firma valida, `version` maggiore di quella installata, `expires_at` nel futuro. Altrimenti il documento viene scartato.
 - **Tracciabilità:** quando installa una nuova versione, il gateway emette l'evento firmato `POLICY_APPLIED`, e ogni evento riporta `policy_version` e `policy_hash` della policy in vigore. Gli eventi finiscono nei lotti ancorati (§8), quindi la versione applicata a ogni accesso resta verificabile senza un contratto dedicato. Il gateway non parla con la blockchain e sulla catena non finisce la policy, che contiene pseudonimi.
-- **Pubblicazione:** `npm run publish-policy -- <gateway_id> <policy.json>` (in `backend/`) firma e pubblica la policy; il gateway la verifica con la chiave pubblica configurata.
+- **Gestione e rinnovo:** la fonte della policy di un gateway è il file del backend `infra/policy/gateways/<gateway_id>.json`, modificato con `npm run policy` (README del backend). Il backend la pubblica all'avvio, entro 10 secondi da ogni modifica e ogni 6 ore, con validità di 72 ore: finché il gateway è collegato non scade, se resta isolato il varco si chiude al più tardi dopo 72 ore. `version` è l'istante di emissione in secondi, sempre maggiore delle versioni locali create da `provision.py`. Badge e PIN si registrano sul Pi e i nuovi pseudonimi si importano nel backend.
+- **Pubblicazione manuale:** `npm run publish-policy -- <gateway_id> <policy.json>` resta per i gateway senza file nel backend.
 
 ---
 
@@ -283,11 +284,10 @@ Decisi: servizio del gateway in Python, backend Node.js + Express con MongoDB, M
 
 1. **Chiavi sul Pi:** chiave di firma ECDSA e `K_pseud` su file con permessi `0600`, senza copie di sicurezza. Il limite è dichiarato nel modello delle minacce (M-04) e nella DPIA; il secure element (es. ATECC608) è un'evoluzione.
 2. **Registrazione:** badge e PIN (verificatore Argon2id) si registrano solo sul Pi con `provision.py`; il backend conosce pseudonimi e ruoli, non UID e PIN.
-3. **Parametri:** finestre di un'ora in esercizio e 60 secondi in demo (§8.1); conservazione di 12 mesi (§8.4); tolleranza di 2 minuti sull'orario degli eventi (§7).
+3. **Parametri:** finestre di un'ora in esercizio e 60 secondi in demo (§8.1); conservazione di 12 mesi (§8.4); tolleranza di 2 minuti sull'orario degli eventi (§7); policy valida 72 ore e rinnovata dal backend ogni 6 ore (§6).
 4. **Prestazioni sul Pi Zero W:** misurate sull'hardware reale, vedi `gateway/README.md`.
 
 Restano aperti:
 
-1. **Durata della policy offline:** oggi 24 ore (§6), senza rinnovo automatico; durata definitiva e rinnovo sono da concordare (`TODO.md`).
-2. **Più terminali:** uno o più terminali per gateway nella demo?
-3. **Challenge del badge fallita:** il terminale segnala `BADGE_FAIL` senza un UID affidabile, quindi non c'è uno pseudonimo da registrare. Serve un evento di sistema (per esempio `BADGE_REJECTED`, senza `subject`) per contare i tentativi con carte incompatibili o clonate male?
+1. **Più terminali:** uno o più terminali per gateway nella demo?
+2. **Challenge del badge fallita:** il terminale segnala `BADGE_FAIL` senza un UID affidabile, quindi non c'è uno pseudonimo da registrare. Serve un evento di sistema (per esempio `BADGE_REJECTED`, senza `subject`) per contare i tentativi con carte incompatibili o clonate male?

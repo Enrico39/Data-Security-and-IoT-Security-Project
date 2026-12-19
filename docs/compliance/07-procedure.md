@@ -40,7 +40,7 @@ Entro un'ora dalla segnalazione, secondo il caso:
 
 | Situazione | Azione | Come |
 |---|---|---|
-| Badge smarrito, clonato o PIN osservato | Revoca immediata dell'addetto e nuovo badge con nuovo PIN | `python3 provision.py revoke --uid <UID>` su ogni gateway; procedura 2 |
+| Badge smarrito, clonato o PIN osservato | Revoca immediata dell'addetto e nuovo badge con nuovo PIN | `npm run policy -- revoke <gateway> <pseudonimo>` e `python3 provision.py revoke --uid <UID>` su ogni gateway; procedura 2 |
 | Indagine da preservare | Blocco di conservazione sugli eventi del periodo | Dashboard, "Conserva per indagine" o scheda Conservazioni, con motivazione |
 | Token della dashboard divulgato | Revoca dell'utente | `npm run api-user -- --revoke <id>`; procedura 3 |
 | Server o `.env` compromessi | Sostituzione delle chiavi esposte: chiave della CA e certificati, password MQTT e MongoDB, chiave publisher di Besu (revoca del ruolo su `AuditAnchor` e `AdminLogAnchor`), token della dashboard | README del backend e di `blockchain/` |
@@ -83,14 +83,16 @@ L'auditor chiude l'allarme dalla dashboard con una motivazione e, a indagine con
    python3 -c "import sqlite3; print(sqlite3.connect('data/gateway.db').execute('SELECT subject FROM operators WHERE operator_id = ?', ('op-01',)).fetchone()[0])"
    ```
    Annotarlo nell'elenco serve a due cose: rispondere alle richieste di accesso (2.6) e attribuire gli eventi già registrati anche se il gateway, che non ha copie di sicurezza delle sue chiavi, andasse perso.
+5. Se la policy del gateway è gestita dal backend, esporta la policy del Pi e la importa nel backend con `npm run policy -- import <gateway> <file>` (README del backend), poi cancella il file esportato. Senza questo passo l'addetto perde l'accesso al primo rinnovo della policy.
 
 ### 2.2 Revoca
 
 L'autorizzazione si revoca **il giorno stesso** in cui l'addetto cessa il servizio, cambia mansione o viene sospeso, e subito in caso di badge smarrito o compromesso:
 
-1. `python3 provision.py revoke --uid <UID>` su ogni gateway: il badge non apre più la porta.
-2. Ritiro del badge, se possibile.
-3. Annotazione della data di revoca nell'elenco. **Il motivo della revoca non si scrive nel sistema né nell'elenco**: una sospensione decisa dal medico competente non deve diventare un dato sanitario visibile ad altri.
+1. `npm run policy -- revoke <gateway> <pseudonimo>` sul backend, per ogni gateway gestito: la nuova policy firmata parte entro 10 secondi e raggiunge anche i gateway che si ricollegano dopo; un gateway che restasse isolato chiude comunque il varco alla scadenza della policy, al più tardi dopo 72 ore.
+2. `python3 provision.py revoke --uid <UID>` su ogni gateway raggiungibile: il badge non apre più la porta subito, anche senza rete.
+3. Ritiro del badge, se possibile.
+4. Annotazione della data di revoca nell'elenco. **Il motivo della revoca non si scrive nel sistema né nell'elenco**: una sospensione decisa dal medico competente non deve diventare un dato sanitario visibile ad altri.
 
 Lo sblocco dopo 10 PIN errati (`python3 provision.py unlock --id <id>`) avviene solo dopo aver verificato con l'addetto che gli errori siano suoi e non di qualcuno che ha usato il suo badge.
 

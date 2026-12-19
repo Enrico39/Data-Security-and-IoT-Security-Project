@@ -16,6 +16,10 @@
  * Ogni evento accettato passa anche al rilevatore di PIN errati ripetuti
  * (src/alerts.js), che crea o estende un allarme nella collezione `alerts`.
  *
+ * Se esiste la chiave di firma delle policy, il backend pubblica e rinnova
+ * le policy dei gateway che hanno un file in infra/policy/gateways/
+ * (src/policy-renewer.js, event-schema.md §6).
+ *
  * Avvio: `npm start` dalla cartella backend/, con Mosquitto, MongoDB e, se
  * l'ancoraggio è attivo, Besu in funzione.
  */
@@ -31,6 +35,7 @@ import { BesuAnchorRegistry } from './anchor/registry.js';
 import { RetentionManager } from './anchor/retention.js';
 import { loadConfig } from './config.js';
 import { ingestMessage } from './ingest.js';
+import { PolicyRenewer } from './policy-renewer.js';
 import { loadGatewayKeys } from './signature.js';
 import { MongoEventStore } from './store/mongo-store.js';
 
@@ -39,6 +44,9 @@ const EVENTS_SUBSCRIPTION = 'ac/v1/+/events';
 
 /** Intervallo fra due controlli delle finestre da ancorare. */
 const ANCHOR_INTERVAL_MS = 15_000;
+
+/** Intervallo fra due controlli dei file di policy (modifiche e rinnovi). */
+const POLICY_CHECK_MS = 10_000;
 
 /**
  * Scrive una riga di log in formato JSON.
@@ -191,6 +199,42 @@ async function main() {
 
   client.on('error', (err) => log('error', 'errore MQTT', { error: err.message }));
 
+  // Policy dei gateway: pubblicate subito e poi controllate ogni 10 secondi.
+  let policyTimer = null;
+  let policyRun = Promise.resolve();
+  if (config.policy) {
+    const renewer = new PolicyRenewer({
+      dir: config.policy.dir,
+      privateKeyPem: readFileSync(config.policy.keyPath),
+      kid: config.policy.kid,
+      validityMs: config.policy.validityMs,
+      renewMs: config.policy.renewMs,
+      publish: (gatewayId, envelope) => client.publishAsync(
+        `ac/v1/${gatewayId}/policy`,
+        JSON.stringify(envelope),
+        { qos: 1, retain: true },
+      ),
+      log,
+    });
+    log('info', 'policy gestite dal backend', {
+      gateways: renewer.gateways(),
+      valid_hours: config.policy.validityMs / 3_600_000,
+      renew_hours: config.policy.renewMs / 3_600_000,
+    });
+    let policyBusy = false;
+    const policyTick = () => {
+      if (policyBusy) return;
+      policyBusy = true;
+      policyRun = renewer.runOnce()
+        .catch((err) => log('error', 'errore nella gestione delle policy', { error: err.message }))
+        .finally(() => { policyBusy = false; });
+    };
+    policyTick();
+    policyTimer = setInterval(policyTick, POLICY_CHECK_MS);
+  } else {
+    log('warn', 'policy gestite dal backend disattivate: manca la chiave di firma (scripts/setup-policy-key.sh)');
+  }
+
   let httpServer = null;
   if (config.api) {
     const authenticator = createAuthenticator({
@@ -225,8 +269,10 @@ async function main() {
   const shutdown = async () => {
     log('info', 'arresto in corso');
     clearInterval(anchorTimer);
+    clearInterval(policyTimer);
     if (httpServer) await new Promise((resolve) => httpServer.close(resolve));
     await anchorRun;
+    await policyRun;
     await queue;
     await client.endAsync();
     await mongoClient.close();

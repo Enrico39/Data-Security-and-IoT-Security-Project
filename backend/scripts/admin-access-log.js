@@ -18,7 +18,8 @@
  * ed eventi richiede l'accesso a Docker, che equivale a pieni poteri sulla
  * macchina. Il backend, esposto alla rete, non deve averlo.
  *
- * Modifiche agli utenti della dashboard: scripts/api-user.js le deposita in
+ * Modifiche agli utenti della dashboard e alle policy dei gateway:
+ * scripts/api-user.js e scripts/policy.js le depositano in
  * infra/admin-log/pending.jsonl e la raccolta le collega alla catena.
  *
  * Ancoraggio su Besu (facoltativo, se in .env c'è ADMIN_LOG_ANCHOR_ADDRESS):
@@ -352,7 +353,7 @@ function show(n) {
   for (const r of readLog().slice(-n)) {
     let who;
     if (r.source === 'mongodb') who = `${r.account}@${r.db} da ${r.client}`;
-    else if (r.source === 'api-user') who = `${r.command} da ${r.account}`;
+    else if (r.source === 'api-user' || r.source === 'policy') who = `${r.command} da ${r.account}`;
     else who = `${r.command} in ${r.container}`;
     console.log(`#${r.seq} ${r.at} ${r.source} ${r.action} ${who}`);
   }

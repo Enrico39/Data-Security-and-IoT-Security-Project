@@ -11,7 +11,7 @@ import { describe, it } from 'node:test';
 
 import {
   GENESIS, GENESIS_CHECKPOINT, chainEntries, healthcheckCommand, parseDockerEvent, parseMongoLine, parsePendingLine,
-  pruneBefore, userChangeEntry, verifyChain,
+  policyChangeEntry, pruneBefore, userChangeEntry, verifyChain,
 } from '../src/admin-log.js';
 
 const hashRaw = (s) => createHash('sha256').update(s).digest('hex');
@@ -157,6 +157,16 @@ describe('registro degli accessi degli amministratori', () => {
     assert.deepEqual(parsePendingLine(JSON.stringify(a)), a);
     const chain = chainEntries([parsePendingLine(JSON.stringify(a))], null);
     assert.equal(verifyChain(chain).ok, true);
+  });
+
+  it('registra le modifiche alle policy dei gateway', () => {
+    const at = new Date('2026-12-17T16:00:00.000Z');
+    const e = policyChangeEntry({ action: 'policy_revoke', description: 'gw-01: 3f2a9c0b1d4e', account: 'raffcrak', at, salt: 's' });
+    assert.equal(e.source, 'policy');
+    assert.deepEqual(parsePendingLine(JSON.stringify(e)), e);
+    assert.equal(verifyChain(chainEntries([e], null)).ok, true);
+    assert.throws(() => policyChangeEntry({ action: 'drop_database', description: 'x', account: 'x' }));
+    assert.equal(parsePendingLine(JSON.stringify({ ...e, action: 'user_add' })), null, 'azione di un\'altra fonte');
   });
 
   it('scarta le righe d\'attesa non valide', () => {

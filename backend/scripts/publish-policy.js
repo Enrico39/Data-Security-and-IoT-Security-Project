@@ -3,9 +3,15 @@
  *
  * Uso (dalla cartella backend/):
  *   npm run publish-policy -- <gateway_id> <percorso_policy.json>
+ *
+ * Pubblicazione manuale, per i gateway la cui policy non è gestita dal
+ * backend. Per un gateway con un file in infra/policy/gateways/ la policy la
+ * pubblica e la rinnova il backend (src/policy-renewer.js): lo script si
+ * rifiuta, perché la sua versione verrebbe comunque scartata o sostituita.
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import mqtt from 'mqtt';
 
 import { loadConfig } from '../src/config.js';
@@ -18,6 +24,10 @@ if (!gatewayId || !policyPath) {
 }
 
 const config = loadConfig(process.env);
+if (config.policy && existsSync(join(config.policy.dir, `${gatewayId}.json`))) {
+  console.error(`La policy di ${gatewayId} è gestita dal backend: usare npm run policy (vedi README).`);
+  process.exit(1);
+}
 const keyPath = process.env.POLICY_SIGNING_KEY || 'infra/policy/policy.key';
 const kid = process.env.POLICY_KEY_ID || 'policy-2026-01';
 
