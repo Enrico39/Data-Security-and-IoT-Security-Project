@@ -64,7 +64,7 @@ Stato aggiornato al **19 dicembre 2026**.
 ## 6. Verifica finale e consegna d'esame
 
 - [x] **Aggiornare `gw-02` (Raspberry Pi Zero W di Enrico):** completato il 19 dicembre (`git pull`, `9/9` test, `ac-gateway.service` attivo al boot, `MQTT_HOST` su mDNS + hotspot, policy `version=11` e nuovo PIN a 6 cifre).
-- [ ] **Ricaricare il firmware aggiornato sull'Arduino Uno** (`firmware/terminal_2fa/terminal_2fa.ino` con PIN a 6 cifre e `ERRORE LETTURA` / `RIPROVA`) sui banchi `gw-01` e `gw-02`.
+- [ ] **Ricaricare il firmware aggiornato sull'Arduino Uno** (`firmware/terminal_2fa/terminal_2fa.ino` con PIN a 6 cifre e `ERRORE LETTURA` / `RIPROVA`): completato e verificato su banco **`gw-01`** il 19 dicembre (variante [`firmware/terminal_2fa_gw01/`](firmware/terminal_2fa_gw01/) con tastierino specchiato e riga 4 su `D4`); resta da ricaricare su **`gw-02`**.
 - [ ] **Verificare `start-backend.bat` su Windows** (dopo `git pull`) e controllare che `MQTT_HOST` in `gateway/.env` punti all'IP del PC scelto per la demo.
 - [ ] **Prova generale end-to-end dei 3 scenari** con tutti i componenti accesi (Arduino Uno + Pi Zero W + PC con Mosquitto/MongoDB/Besu/Dashboard).
 - [ ] **Allineamento documentazione finale:** controllare che `README.md`, `architecture_guidelines.md`, `docs/event-schema.md` e `gateway/README.md` rispecchino esattamente ciò che gira in demo, senza dichiarare protezioni non attive.

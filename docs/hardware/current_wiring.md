@@ -14,7 +14,16 @@ AS608, 74HC595, rotella e pulsanti del display sono scollegati.
 | **LED bicolore (`KY-011`)** | Pin centrale (rosso) → **D5**, pin `S` (verde) → **D6**, pin `-` (GND) → **resistenza di limitazione in serie** (220 Ω–1 kΩ, necessaria perché `R1` sulla schedina è 0 Ω) → **GND**. |
 
 Per la numerazione del tastierino mantenere l’orientamento della [calibrazione originale](../../tests/tastierino/test_keypad/README.md).
-`D0`/`D1` sono riservati alla seriale USB verso il Raspberry Pi Zero W. `D2`–`D4` restano liberi.
+`D0`/`D1` sono riservati alla seriale USB verso il Raspberry Pi Zero W. `D2`–`D4` restano liberi sul cablaggio standard.
+
+### Variante cablaggio tastierino — banco `gw-01` (19 dicembre 2026)
+
+Sul banco **`gw-01` (Gabriel)** il connettore del tastierino 3×4 è cablato con ordine specchiato e la riga 4 è spostata su **`D4`** (lasciando `A0`, `D2`, `D3` liberi); tutti gli altri collegamenti (RC522, OLED su `A4`/`A5`, LED su `D5`/`D6`) restano invariati. Usare lo sketch dedicato [`firmware/terminal_2fa_gw01/terminal_2fa_gw01.ino`](../../firmware/terminal_2fa_gw01/terminal_2fa_gw01.ino):
+
+| Elemento (banco `gw-01`) | Collegamenti sull’Uno |
+|---|---|
+| **Tastierino 3×4 (righe, contatti 1–4)** | Dall'alto in basso (`1 2 3`, `4 5 6`, `7 8 9`, `* 0 #`) → **A3, A2, A1, D4**. |
+| **Tastierino 3×4 (colonne, contatti 5–7)** | Da sinistra a destra (`1 4 7 *`, `2 5 8 0`, `3 6 9 #`) → **D9, D8, D7**. |
 
 ### Note elettriche e architetturali
 
