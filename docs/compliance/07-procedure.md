@@ -44,7 +44,7 @@ Entro un'ora dalla segnalazione, secondo il caso:
 | Indagine da preservare | Blocco di conservazione sugli eventi del periodo | Dashboard, "Conserva per indagine" o scheda Conservazioni, con motivazione |
 | Token della dashboard divulgato | Revoca dell'utente | `npm run api-user -- --revoke <id>`; procedura 3 |
 | Server o `.env` compromessi | Sostituzione delle chiavi esposte: chiave della CA e certificati, password MQTT e MongoDB, chiave publisher di Besu (revoca del ruolo su `AuditAnchor` e `AdminLogAnchor`), token della dashboard | README del backend e di `blockchain/` |
-| Gateway o microSD sottratti | Rigenerazione di chiave di firma e `K_pseud`, nuova registrazione del gateway, revoca del vecchio certificato | README del gateway |
+| Gateway o microSD sottratti | Revoca del certificato mTLS del gateway e rimozione della sua chiave di firma dal registro del backend; rigenerazione di chiave di firma e `K_pseud`, nuovo certificato e nuova registrazione del gateway | `bash scripts/pki-mtls.sh revoke <gateway>` e `config/gateways.json` (README del backend); README del gateway |
 | Perdita del database | Ripristino dall'ultimo backup | Procedura 5 |
 
 ### 1.3 Indagine

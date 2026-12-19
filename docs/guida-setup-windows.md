@@ -278,5 +278,11 @@ docker compose -f docker-compose.yml -f docker-compose.mtls.yml up -d --force-re
   mkdir -p infra/pki && mv infra/mosquitto/certs/ca.key infra/pki/
   docker compose -f docker-compose.yml -f docker-compose.mtls.yml up -d --force-recreate mosquitto
   ```
+- **Lista di revoca dei certificati (installazioni create prima della CRL):** il broker con mTLS richiede `backend/infra/mosquitto/certs/crl.pem`. Se manca, generarla una volta da WSL; `setup-mtls.sh` la crea già da solo:
+  ```bash
+  cd ~/progetto/backend
+  bash scripts/pki-mtls.sh crl
+  ```
+  Per revocare il certificato di un gateway rubato: `bash scripts/pki-mtls.sh revoke gw-01`; per emetterne uno nuovo: `bash scripts/pki-mtls.sh issue gw-01`.
 - **Orologio del Pi sincronizzato:** il Pi Zero W non ha RTC a batteria; verificare sempre `timedatectl` → `System clock synchronized: yes`.
 - **Collegare temporaneamente la Pi a un secondo PC senza toccare `.env`:** copiare i certificati del secondo PC in una sottocartella separata (es. `gateway/secrets/altro_pc/`) e lanciare `main.py` passando `MQTT_HOST`, `MQTT_CA_CERT`, `MQTT_CLIENT_CERT`, `MQTT_CLIENT_KEY` e `POLICY_PUBLIC_KEY` inline sulla riga di comando; al riavvio successivo con `.venv/bin/python main.py` la Pi tornerà automaticamente al PC principale.

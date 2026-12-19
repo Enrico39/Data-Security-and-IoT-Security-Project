@@ -14,9 +14,11 @@ services:
       - ./infra/mosquitto/mosquitto-mtls.conf:/mosquitto/config/mosquitto.conf:ro
       - ./infra/mosquitto/acl:/mosquitto/config/acl:ro
       - ./infra/mosquitto/passwd:/mosquitto/config/passwd:ro
-      # Solo i tre file che servono al broker: niente chiave della CA
+      # Solo i file che servono al broker: niente chiave della CA
       # (sta in infra/pki/) né chiavi private di backend e gateway.
+      # crl.pem è la lista di revoca, pubblica (scripts/pki-mtls.sh).
       - ./infra/mosquitto/certs/ca.crt:/mosquitto/certs/ca.crt:ro
       - ./infra/mosquitto/certs/server.crt:/mosquitto/certs/server.crt:ro
       - ./infra/mosquitto/certs/server.key:/mosquitto/certs/server.key:ro
+      - ./infra/mosquitto/certs/crl.pem:/mosquitto/certs/crl.pem:ro
       - mosquitto-data:/mosquitto/data

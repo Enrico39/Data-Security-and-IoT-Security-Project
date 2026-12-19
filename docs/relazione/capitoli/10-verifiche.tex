@@ -73,13 +73,13 @@ Nessun attacco contro il sistema riesce, e tutte le operazioni legittime vanno a
 \label{tab:campagne-broker}
 \end{table}
 
-Le connessioni non ammesse (C1--C5) sono rifiutate durante la negoziazione TLS, prima di qualsiasi scambio MQTT, e i messaggi su topic non consentiti (C7--C10) non vengono consegnati (tabella~\ref{tab:campagne-broker}). Il broker falso (C6) è un server TLS che presenta il certificato e la chiave di un gateway: il client lo rifiuta, perché le estensioni del certificato di un gateway non ne consentono l'uso come server. Chi sottrae la chiave di un gateway non può quindi impersonare il broker, e chi sottrae quella del broker non può collegarsi come client (C4).
+Le connessioni non ammesse (C1--C6) sono rifiutate durante la negoziazione TLS, prima di qualsiasi scambio MQTT, compresa quella con il certificato di un gateway revocato dopo il furto della chiave (C4); i messaggi su topic non consentiti (C8--C11) non vengono consegnati (tabella~\ref{tab:campagne-broker}). Il broker falso (C7) è un server TLS che presenta il certificato e la chiave di un gateway: il client lo rifiuta, perché le estensioni del certificato di un gateway non ne consentono l'uso come server. Chi sottrae la chiave di un gateway non può quindi impersonare il broker, e chi sottrae quella del broker non può collegarsi come client (C5).
 
 \section{Prove con i servizi reali}
 
 \begin{itemize}
   \item \textbf{Catena completa su hardware.} Badge e PIN sul terminale, gateway su Raspberry Pi, broker, backend, MongoDB e Besu: accessi validi e negati, funzionamento offline con invio al ritorno della rete, ancoraggio dei lotti, prova di inclusione, rifiuto di un evento alterato.
-  \item \textbf{Canale mTLS.} Nel container del broker sono presenti solo i tre file previsti.
+  \item \textbf{Canale mTLS.} Nel container del broker sono presenti solo i file previsti: certificato della CA, certificato e chiave del broker, lista di revoca.
   \item \textbf{Copie di sicurezza.} Creazione, prova di ripristino con confronto dei commitment su Besu, riconoscimento dei lotti cancellati dopo la data della copia.
   \item \textbf{Registro degli amministratori.} Raccolta automatica, registrazione di accessi a MongoDB, comandi nei container e modifiche agli utenti; ancoraggio su Besu; rilevazione della cancellazione delle ultime voci e del ripristino di uno stato vecchio.
   \item \textbf{Dashboard.} Accesso con token personali, rifiuto del token unico dopo la creazione del primo utente, revoca immediata con uscita automatica dalla sessione, attribuzione delle azioni alla persona, estrazione per il diritto di accesso.

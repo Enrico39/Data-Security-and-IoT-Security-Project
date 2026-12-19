@@ -5,7 +5,7 @@
  * docker-compose.yml e gli stessi file di configurazione del progetto
  * (infra/mosquitto/mosquitto-mtls.conf e infra/mosquitto/acl), e lo attacca
  * R volte per ogni riga: connessioni senza certificato, con certificati di
- * una CA estranea, scaduti o con un uso non ammesso, con TLS 1.2, un broker
+ * una CA estranea, scaduti, revocati o con un uso non ammesso, con TLS 1.2, un broker
  * falso, e operazioni su topic non consentiti dall'ACL. Accanto a ogni
  * attacco si esegue R volte l'operazione legittima corrispondente.
  *
@@ -150,6 +150,29 @@ function emettiScaduto(ca, cn) {
   return { crt, key };
 }
 
+/**
+ * Revoca i certificati dati con "openssl ca", come scripts/pki-mtls.sh, e
+ * genera la lista di revoca (CRL) firmata dalla CA.
+ * @returns {{crl: string, revocati: {crt: string, key: string}[]}}
+ */
+function revoca(ca, certificati) {
+  const db = mkdtempSync(join(CARTELLA, 'ca-revoche-'));
+  writeFileSync(join(db, 'index.txt'), '');
+  writeFileSync(join(db, 'crlnumber'), '01\n');
+  const cnf = join(db, 'ca.cnf');
+  writeFileSync(cnf, [
+    '[ca]', 'default_ca = d', '[d]', `database = ${join(db, 'index.txt')}`, `new_certs_dir = ${db}`,
+    `certificate = ${ca.crt}`, `private_key = ${ca.key}`, `crlnumber = ${join(db, 'crlnumber')}`,
+    'default_md = sha256', 'default_crl_days = 30', 'unique_subject = no', 'policy = p', '[p]', 'commonName = supplied', '',
+  ].join('\n'));
+  for (const c of certificati) {
+    esegui('openssl', ['ca', '-batch', '-config', cnf, '-revoke', c.crt, '-crl_reason', 'keyCompromise']);
+  }
+  const crl = nuovoFile('crl.pem');
+  esegui('openssl', ['ca', '-batch', '-config', cnf, '-gencrl', '-out', crl]);
+  return { crl, revocati: [...certificati] };
+}
+
 // ---------------------------------------------------------------------------
 // Broker di prova in Docker
 // ---------------------------------------------------------------------------
@@ -175,7 +198,7 @@ function pulisci() {
  * listener con password non è pubblicato) diventano dell'utente del container,
  * con permessi 0600.
  */
-function avviaBroker(caProgetto, broker) {
+function avviaBroker(caProgetto, broker, crl) {
   const infra = join(BACKEND, 'infra', 'mosquitto');
   const immagine = immagineBroker();
   const dir = join(CARTELLA, 'broker');
@@ -183,10 +206,11 @@ function avviaBroker(caProgetto, broker) {
   writeFileSync(join(dir, 'ca.crt'), readFileSync(caProgetto.crt));
   writeFileSync(join(dir, 'server.crt'), readFileSync(broker.crt));
   writeFileSync(join(dir, 'server.key'), readFileSync(broker.key));
+  writeFileSync(join(dir, 'crl.pem'), readFileSync(crl));
   writeFileSync(join(dir, 'passwd'), '');
   esegui('docker', ['run', '--rm', '--entrypoint', 'sh', '-v', `${dir}:/c`, immagine, '-c',
-    'chown mosquitto:mosquitto /c/ca.crt /c/server.crt /c/server.key /c/passwd && '
-    + 'chmod 0600 /c/server.key /c/passwd && chmod 0644 /c/ca.crt /c/server.crt']);
+    'chown mosquitto:mosquitto /c/ca.crt /c/server.crt /c/server.key /c/crl.pem /c/passwd && '
+    + 'chmod 0600 /c/server.key /c/passwd && chmod 0644 /c/ca.crt /c/server.crt /c/crl.pem']);
   rimuoviContainer();
   esegui('docker', ['run', '-d', '--rm', '--name', CONTAINER, '-p', `127.0.0.1:${PORTA}:8883`,
     '-v', `${join(infra, 'mosquitto-mtls.conf')}:/mosquitto/config/mosquitto.conf:ro`,
@@ -195,6 +219,7 @@ function avviaBroker(caProgetto, broker) {
     '-v', `${join(dir, 'ca.crt')}:/mosquitto/certs/ca.crt:ro`,
     '-v', `${join(dir, 'server.crt')}:/mosquitto/certs/server.crt:ro`,
     '-v', `${join(dir, 'server.key')}:/mosquitto/certs/server.key:ro`,
+    '-v', `${join(dir, 'crl.pem')}:/mosquitto/certs/crl.pem:ro`,
     immagine]);
 }
 
@@ -340,7 +365,10 @@ async function main() {
   }
 
   const ca = nuovaCa('Campagna-CA');
-  avviaBroker(ca, emetti(ca, 'mosquitto', EXT_SERVER));
+  // Un certificato revocato diverso per ogni prova della riga C4: la CRL si
+  // prepara prima dell'avvio, come nell'installazione (scripts/pki-mtls.sh).
+  const revoche = revoca(ca, Array.from({ length: R }, () => emetti(ca, 'gw-01', EXT_CLIENT)));
+  avviaBroker(ca, emetti(ca, 'mosquitto', EXT_SERVER), revoche.crl);
   const certBackend = emetti(ca, 'backend', EXT_CLIENT);
   const gateway = (cn) => emetti(ca, cn, EXT_CLIENT);
 
@@ -384,6 +412,14 @@ async function main() {
 
   await campagna({
     id: 'C4',
+    attacco: 'Certificato di un gateway revocato dopo il furto della chiave',
+    difesa: 'Lista di revoca (CRL) controllata dal broker',
+    prova: () => connessioneRiuscita(opzioni(ca, revoche.revocati.shift())),
+    legittima: gatewayValidoSiCollega,
+  });
+
+  await campagna({
+    id: 'C5',
     attacco: 'Certificato e chiave del broker usati per collegarsi come client',
     difesa: 'Uso della chiave limitato all\'autenticazione del server',
     prova: () => connessioneRiuscita(opzioni(ca, emetti(ca, 'mosquitto', EXT_SERVER))),
@@ -391,7 +427,7 @@ async function main() {
   });
 
   await campagna({
-    id: 'C5',
+    id: 'C6',
     attacco: 'Connessione con TLS 1.2 e certificato valido',
     difesa: 'Solo TLS 1.3',
     prova: () => connessioneRiuscita(opzioni(ca, gateway('gw-01'), { minVersion: 'TLSv1.2', maxVersion: 'TLSv1.2' })),
@@ -418,7 +454,7 @@ async function main() {
     return { ca: caPem, cert, key, minVersion, rejectUnauthorized };
   };
   await campagna({
-    id: 'C6',
+    id: 'C7',
     attacco: 'Broker falso con il certificato e la chiave di un gateway',
     difesa: 'Il client accetta solo un certificato da server con il nome del broker',
     prova: async () => {
@@ -436,7 +472,7 @@ async function main() {
   });
 
   await campagna({
-    id: 'C7',
+    id: 'C8',
     attacco: 'Evento pubblicato sul topic di un altro gateway',
     difesa: 'ACL sul nome comune del certificato',
     prova: async () => {
@@ -480,7 +516,7 @@ async function main() {
   };
 
   await campagna({
-    id: 'C8',
+    id: 'C9',
     attacco: 'Lettura delle conferme di un altro gateway',
     difesa: 'ACL sul nome comune del certificato',
     prova: () => lettura('gw-02', topic('gw-01', 'ack'), 'backend', topic('gw-01', 'ack'), ATTESA_NEGATA),
@@ -488,7 +524,7 @@ async function main() {
   });
 
   await campagna({
-    id: 'C9',
+    id: 'C10',
     attacco: 'Lettura degli eventi di tutti i gateway',
     difesa: 'ACL sul nome comune del certificato',
     prova: () => lettura('gw-02', 'ac/v1/+/events', 'gw-01', topic('gw-01', 'events'), ATTESA_NEGATA),
@@ -505,7 +541,7 @@ async function main() {
   });
 
   await campagna({
-    id: 'C10',
+    id: 'C11',
     attacco: 'Policy pubblicata da un gateway per un altro gateway',
     difesa: 'ACL: solo il backend scrive le policy',
     prova: () => lettura('gw-01', topic('gw-01', 'policy'), 'gw-02', topic('gw-01', 'policy'), ATTESA_NEGATA),

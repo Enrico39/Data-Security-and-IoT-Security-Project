@@ -86,6 +86,12 @@ if (-not (Test-Path (Join-Path $BackendDir "node_modules"))) {
     exit 1
 }
 
+# Con mTLS il broker richiede la lista di revoca dei certificati (crl.pem).
+if ($UseMtls -and -not (Test-Path (Join-Path $BackendDir "infra\mosquitto\certs\crl.pem"))) {
+    Write-Error "Manca backend\infra\mosquitto\certs\crl.pem. Generala una volta da WSL, nella cartella backend: bash scripts/pki-mtls.sh crl"
+    exit 1
+}
+
 # 2. Avvio container Docker
 if ($UseMtls) {
     Write-Host "==> Avvio Docker (Mosquitto mTLS :8883, MongoDB :27018, Besu :8545)..."

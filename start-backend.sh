@@ -91,6 +91,13 @@ if [ ! -d "$BACKEND_DIR/node_modules" ]; then
   exit 1
 fi
 
+# Con mTLS il broker richiede la lista di revoca: sulle installazioni create
+# prima della sua introduzione la si genera una volta dalla CA locale.
+if [ "$USE_MTLS" -eq 1 ] && [ ! -f "$BACKEND_DIR/infra/mosquitto/certs/crl.pem" ]; then
+  echo "==> Manca la lista di revoca dei certificati: la creo (scripts/pki-mtls.sh crl)..."
+  (cd "$BACKEND_DIR" && bash scripts/pki-mtls.sh crl)
+fi
+
 # 2. Avvio container Docker
 if [ "$USE_MTLS" -eq 1 ]; then
   echo "==> Avvio Docker (Mosquitto mTLS :8883, MongoDB :27018, Besu :8545)..."

@@ -17,9 +17,10 @@
 #     backend.crt / backend.key    certificato client del backend (CN=backend)
 #     gw-01.crt / gw-01.key        certificato client del gateway gw-01 (CN=gw-01)
 #     gw-02.crt / gw-02.key        certificato client del gateway gw-02 (CN=gw-02)
+#     crl.pem                      lista di revoca della CA, vuota (scripts/pki-mtls.sh)
 #
-# Nel container del broker vengono montati solo ca.crt, server.crt e
-# server.key (docker-compose.mtls.yml): una compromissione del broker non
+# Nel container del broker vengono montati solo ca.crt, server.crt,
+# server.key e la CRL pubblica (docker-compose.mtls.yml): una compromissione del broker non
 # espone né la chiave della CA né le chiavi dei client (separazione delle
 # chiavi, NIST SP 800-57 parte 1).
 #
@@ -58,7 +59,7 @@ gen_ec_key() {
   chmod 600 "$1"
 }
 
-echo "1/5 Genero CA locale ECDSA P-256..."
+echo "1/6 Genero CA locale ECDSA P-256..."
 gen_ec_key "$CA_KEY"
 openssl req -x509 -new -sha256 -days "$DAYS" \
   -key "$CA_KEY" \
@@ -68,7 +69,7 @@ openssl req -x509 -new -sha256 -days "$DAYS" \
   -out "$CERTS_DIR/ca.crt"
 chmod 644 "$CERTS_DIR/ca.crt"
 
-echo "2/5 Genero certificato server Mosquitto (SAN: $SAN_LIST)..."
+echo "2/6 Genero certificato server Mosquitto (SAN: $SAN_LIST)..."
 gen_ec_key "$CERTS_DIR/server.key"
 openssl req -new -sha256 \
   -key "$CERTS_DIR/server.key" \
@@ -113,14 +114,20 @@ EOF
   rm -f "$CERTS_DIR/$cn.csr" "$CERTS_DIR/$cn.ext"
 }
 
-echo "3/5 Genero certificato client backend (CN=backend)..."
+echo "3/6 Genero certificato client backend (CN=backend)..."
 gen_client_cert "backend"
 
-echo "4/5 Genero certificati client gateway (CN=gw-01, CN=gw-02)..."
+echo "4/6 Genero certificati client gateway (CN=gw-01, CN=gw-02)..."
 gen_client_cert "gw-01"
 gen_client_cert "gw-02"
 
-echo "5/5 Imposto permessi di lettura per il container Mosquitto..."
+echo "5/6 Creo la lista di revoca (CRL) vuota per la nuova CA..."
+# Le revoche della CA precedente non valgono per la nuova.
+rm -f "$PKI_DIR"/index.txt* "$PKI_DIR"/crlnumber* "$PKI_DIR/ca.cnf"
+rm -rf "$PKI_DIR/revocati"
+bash "$BACKEND_DIR/scripts/pki-mtls.sh" crl
+
+echo "6/6 Imposto permessi di lettura per il container Mosquitto..."
 docker run --rm --entrypoint sh \
   -v "$CERTS_DIR:/c" \
   eclipse-mosquitto:2.1.2-alpine -c '
