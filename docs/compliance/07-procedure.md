@@ -83,7 +83,7 @@ L'auditor chiude l'allarme dalla dashboard con una motivazione e, a indagine con
    python3 -c "import sqlite3; print(sqlite3.connect('data/gateway.db').execute('SELECT subject FROM operators WHERE operator_id = ?', ('op-01',)).fetchone()[0])"
    ```
    Annotarlo nell'elenco serve a due cose: rispondere alle richieste di accesso (2.6) e attribuire gli eventi già registrati anche se il gateway, che non ha copie di sicurezza delle sue chiavi, andasse perso.
-5. Se la policy del gateway è gestita dal backend, esporta la policy del Pi e la importa nel backend con `npm run policy -- import <gateway> <file>` (README del backend), poi cancella il file esportato. Senza questo passo l'addetto perde l'accesso al primo rinnovo della policy.
+5. Se la policy del gateway è gestita dal backend, importa la policy del Pi nel backend con `npm run policy -- import-from-pi <gateway> <utente>@<IP_PI>` (README del backend). Senza questo passo l'addetto perde l'accesso al primo rinnovo della policy.
 
 ### 2.2 Revoca
 

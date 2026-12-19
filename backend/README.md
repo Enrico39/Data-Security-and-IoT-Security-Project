@@ -374,7 +374,7 @@ La versione è l'istante di emissione in secondi: è sempre più alta delle vers
 Il file si modifica solo con questi comandi, che annotano ogni modifica nel registro degli amministratori con lo pseudonimo abbreviato:
 
 ```bash
-npm run policy -- import gw-01 <file>            # importa la policy esportata dal Pi
+npm run policy -- import-from-pi gw-01 <utente>@<IP_PI>   # importa la policy dal Pi via SSH
 npm run policy -- list gw-01                     # regole e addetti (pseudonimi abbreviati)
 npm run policy -- revoke gw-01 <pseudonimo>      # revoca (bastano i primi 12 caratteri)
 npm run policy -- activate gw-01 <pseudonimo>    # riattiva
@@ -382,14 +382,17 @@ npm run policy -- shift gw-01 --role technician --from 08:00 --to 16:00 --days 1
 npm run policy -- shift gw-01 --role technician --closed
 ```
 
-**Prima importazione e nuovi addetti.** Badge e PIN si registrano sul Pi con `provision.py add-operator`, perché pseudonimo e verificatore del PIN si calcolano con chiavi che restano sul Pi. Dopo la registrazione si esporta la policy del Pi e la si importa nel backend: la prima volta il file nasce uguale alla policy del Pi; le volte successive si aggiungono solo gli addetti nuovi, e quelli già presenti restano come nel backend (un revocato non torna attivo). Sul Pi, dalla cartella del progetto:
+**Prima importazione e nuovi addetti.** Badge e PIN si registrano sul Pi con `provision.py add-operator`, perché pseudonimo e verificatore del PIN si calcolano con chiavi che restano sul Pi. Dopo la registrazione la policy del Pi si importa nel backend: la prima volta il file nasce uguale alla policy del Pi; le volte successive si aggiungono solo gli addetti nuovi, e quelli già presenti restano come nel backend (un revocato non torna attivo). Basta un comando dal PC, con il backend acceso o spento:
 
 ```bash
-cd gateway
-python3 -c "import sqlite3; print(sqlite3.connect('data/gateway.db').execute('SELECT policy_json FROM policy_state').fetchone()[0])" > ~/policy-gw-01.json
+npm run policy -- import-from-pi gw-01 <utente>@<IP_PI>
+# se il progetto sul Pi è in un'altra cartella o serve una chiave SSH specifica:
+npm run policy -- import-from-pi gw-02 <utente>@<IP_PI> --dir '~/progetto/gateway' --identity ~/.ssh/<chiave>
 ```
 
-Poi sul PC: `scp <utente>@<IP_PI>:~/policy-gw-01.json /tmp/`, `npm run policy -- import gw-01 /tmp/policy-gw-01.json` e infine si cancella il file su entrambi (`rm`), perché contiene pseudonimi. Senza importazione, un addetto registrato sul Pi perde l'accesso al primo rinnovo.
+Il comando legge con SSH il database del gateway in sola lettura (cartella predefinita `~/Data-Security-and-IoT-Security-Project/gateway`) e importa la policy senza lasciare file né sul PC né sul Pi. Con il backend acceso, entro 10 secondi la policy firmata parte verso il gateway; sul Pi `journalctl -u ac-gateway.service -n 30 | grep "Policy remota"` deve mostrare `Policy remota applicata`. Se mostra `firma ES256 non valida`, sul Pi c'è la chiave pubblica delle policy di un altro PC: va copiato `infra/policy/policy_public.pem` di questo PC in `gateway/secrets/policy_public.pem` sul Pi. Senza importazione, un addetto registrato sul Pi perde l'accesso al primo rinnovo.
+
+In alternativa, sul Pi nella cartella `gateway` si esporta la policy in un file (`python3 -c "import sqlite3; print(sqlite3.connect('data/gateway.db').execute('SELECT policy_json FROM policy_state').fetchone()[0])" > ~/policy-gw-01.json`), lo si copia sul PC e lo si importa con `npm run policy -- import gw-01 <file>`; poi si cancella il file su entrambi, perché contiene pseudonimi.
 
 Una revoca fatta solo sul Pi con `provision.py revoke` vale subito ma viene sostituita dalla policy successiva del backend: per un gateway gestito si revoca **sempre anche** con `npm run policy -- revoke`.
 

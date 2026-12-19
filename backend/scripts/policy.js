@@ -7,11 +7,18 @@
  * secondi da ogni modifica, e lo rinnova da solo prima della scadenza.
  *
  * Uso (dalla cartella backend/):
+ *   npm run policy -- import-from-pi <gateway_id> <utente@indirizzo_pi> [--dir <cartella gateway>] [--identity <chiave ssh>]
+ *       Legge via SSH la policy del Pi (database del gateway, in sola
+ *       lettura) e la importa, senza lasciare file né sul PC né sul Pi.
+ *       --dir è la cartella gateway del progetto sul Pi (predefinita
+ *       ~/Data-Security-and-IoT-Security-Project/gateway); --identity la
+ *       chiave SSH, se non è quella predefinita.
  *   npm run policy -- import <gateway_id> <file>
- *       Importa la policy esportata dal Pi. Al primo import il file del
- *       backend nasce uguale a quella del Pi; dopo aggiunge solo gli
- *       pseudonimi nuovi (addetti registrati con provision.py add-operator)
- *       e non riattiva né cambia quelli già presenti.
+ *       Come sopra, da un file esportato a mano dal Pi.
+ *       Al primo import il file del backend nasce uguale alla policy del Pi;
+ *       dopo si aggiungono solo gli pseudonimi nuovi (addetti registrati con
+ *       provision.py add-operator) e non si riattivano né si cambiano quelli
+ *       già presenti.
  *   npm run policy -- list <gateway_id>
  *       Mostra regole e addetti, con lo pseudonimo abbreviato.
  *   npm run policy -- revoke <gateway_id> <pseudonimo>
@@ -27,6 +34,7 @@
  * amministratori (infra/admin-log/pending.jsonl), con lo pseudonimo abbreviato.
  */
 
+import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
@@ -96,9 +104,46 @@ function findSubject(content, prefix) {
   return found[0];
 }
 
-function importFromPi(gatewayId, path) {
+function importFile(gatewayId, path) {
   if (!path) throw new Error('indicare il file esportato dal Pi');
-  const exported = JSON.parse(readFileSync(path, 'utf8'));
+  importFromPi(gatewayId, JSON.parse(readFileSync(path, 'utf8')));
+}
+
+/** Cartella predefinita del gateway sul Pi. */
+const DEFAULT_PI_DIR = '~/Data-Security-and-IoT-Security-Project/gateway';
+
+/**
+ * Legge la policy dal database del gateway con SSH, in sola lettura, e la
+ * importa. La policy passa solo per la memoria: nessun file su PC o Pi.
+ */
+function importViaSsh(gatewayId, target, args) {
+  if (!/^[A-Za-z0-9._-]+@[A-Za-z0-9.:_-]+$/.test(target ?? '')) {
+    throw new Error('indicare il Pi come utente@indirizzo, per esempio pi@192.168.1.70');
+  }
+  const o = options(args);
+  const dir = o.dir ?? DEFAULT_PI_DIR;
+  // La cartella finisce in un comando della shell remota: solo caratteri sicuri.
+  if (!/^~?[A-Za-z0-9._/-]+$/.test(dir)) throw new Error('cartella del gateway non valida');
+  const python = "import sqlite3; c = sqlite3.connect('file:data/gateway.db?mode=ro', uri=True); "
+    + "print(c.execute('SELECT policy_json FROM policy_state').fetchone()[0])";
+  const ssh = ['-o', 'ConnectTimeout=10'];
+  if (o.identity) ssh.push('-i', o.identity);
+  ssh.push(target, `cd ${dir} && python3 -c "${python}"`);
+  console.log(`leggo la policy di ${gatewayId} da ${target}…`);
+  // Ingresso e errori restano sul terminale, così SSH può chiedere conferme o password.
+  const r = spawnSync('ssh', ssh, { stdio: ['inherit', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
+  if (r.error) throw new Error(`impossibile avviare ssh: ${r.error.message}`);
+  if (r.status !== 0) throw new Error(`lettura dal Pi non riuscita (ssh ha restituito ${r.status}): controllare indirizzo, utente e --dir`);
+  let exported;
+  try {
+    exported = JSON.parse(r.stdout);
+  } catch {
+    throw new Error('il Pi non ha restituito una policy valida');
+  }
+  importFromPi(gatewayId, exported);
+}
+
+function importFromPi(gatewayId, exported) {
   // Dal Pi arrivano anche versione, emissione e scadenza: servono solo addetti e regole.
   const fromPi = validatePolicyContent({ subjects: exported.subjects, rules: exported.rules });
   const current = read(gatewayId);
@@ -185,13 +230,14 @@ function shift(gatewayId, args) {
 
 const [cmd, gatewayId, ...rest] = process.argv.slice(2);
 try {
-  if (cmd === 'import') importFromPi(gatewayId, rest[0]);
+  if (cmd === 'import-from-pi') importViaSsh(gatewayId, rest[0], rest.slice(1));
+  else if (cmd === 'import') importFile(gatewayId, rest[0]);
   else if (cmd === 'list') list(gatewayId);
   else if (cmd === 'revoke') setActive(gatewayId, rest[0], false);
   else if (cmd === 'activate') setActive(gatewayId, rest[0], true);
   else if (cmd === 'shift') shift(gatewayId, rest);
   else {
-    console.error('Uso: npm run policy -- import|list|revoke|activate|shift <gateway_id> ...');
+    console.error('Uso: npm run policy -- import-from-pi|import|list|revoke|activate|shift <gateway_id> ...');
     process.exitCode = 2;
   }
 } catch (err) {
