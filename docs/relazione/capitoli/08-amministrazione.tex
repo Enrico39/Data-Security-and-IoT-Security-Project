@@ -10,7 +10,7 @@ Il provvedimento del Garante sugli amministratori di sistema~\cite{garante-ads} 
 \begin{itemize}
   \item il log di MongoDB: autenticazioni riuscite e fallite degli utenti diversi da quello applicativo;
   \item gli eventi di Docker: i comandi eseguiti dentro i container, di cui si registra solo il programma, mai gli argomenti, che potrebbero contenere password. I controlli di salute automatici di Docker vengono riconosciuti e scartati;
-  \item le creazioni e revoche degli utenti della dashboard.
+  \item le creazioni e revoche degli utenti della dashboard e le modifiche alle policy dei gateway (sezione~\ref{sec:policy-backend}).
 \end{itemize}
 
 \paragraph{Catena di hash.} Ogni voce contiene l'hash della precedente. Modificare, togliere o riordinare una voce, anche all'inizio del registro, spezza la catena, e la verifica lo rileva. La raccolta verifica la catena prima di aggiungere voci: se è alterata si ferma, invece di allungare un registro manomesso.
