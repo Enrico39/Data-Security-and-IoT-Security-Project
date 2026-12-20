@@ -136,13 +136,15 @@ export default function App() {
   const refreshAll = useCallback(async () => {
     if (!token) return;
     try {
-      const [who, ov, ev, ba, al, co, ho] = await Promise.all([
-        api.me(token),
+      // I permessi del ruolo arrivano dal backend: si chiede solo ciò che è ammesso.
+      const who = await api.me(token);
+      const allowed = who.permissions ?? [];
+      const [ov, ev, ba, al, co, ho] = await Promise.all([
         api.overview(token),
         api.events(token, { gatewayId: gatewayFilter, type: typeFilter, limit: 100 }),
         api.batches(token, { onlyWithEvents, limit: 100 }),
         api.alerts(token, { status: 'all' }),
-        api.consultations(token, { limit: 100 }),
+        allowed.includes('consultations') ? api.consultations(token, { limit: 100 }) : { items: [] },
         api.holds(token, { status: 'all' }),
       ]);
       setMe(who);
@@ -311,6 +313,13 @@ export default function App() {
   }
 
   const activeHolds = holds.filter((h) => h.status === 'active').length;
+  /**
+   * Indica se il ruolo collegato ha un permesso. Serve solo a nascondere i
+   * comandi non ammessi: il controllo vero lo fa il backend (risposta 403).
+   * @param {string} permission
+   * @returns {boolean}
+   */
+  const can = (permission) => Boolean(me?.permissions?.includes(permission));
 
   if (!token) {
     return (
@@ -449,15 +458,17 @@ export default function App() {
           >
             Allarmi {openAlerts > 0 ? `(${openAlerts} aperti)` : `(${alerts.length})`}
           </button>
-          <button
-            type="button"
-            role="tab"
-            id="tab-consultations"
-            aria-selected={tab === 'consultations'}
-            onClick={() => setTab('consultations')}
-          >
-            Consultazioni ({consultations.length})
-          </button>
+          {can('consultations') && (
+            <button
+              type="button"
+              role="tab"
+              id="tab-consultations"
+              aria-selected={tab === 'consultations'}
+              onClick={() => setTab('consultations')}
+            >
+              Consultazioni ({consultations.length})
+            </button>
+          )}
           <button
             type="button"
             role="tab"
@@ -554,7 +565,7 @@ export default function App() {
                         {ev.batch_id !== null ? `#${ev.batch_id}` : 'In attesa'}
                       </td>
                       <td>
-                        {ev.batch_id !== null && overview?.anchor?.enabled ? (
+                        {ev.batch_id !== null && overview?.anchor?.enabled && can('prove') ? (
                           <button
                             type="button"
                             className="btn btn-small"
@@ -680,21 +691,25 @@ export default function App() {
                       <strong className="alert-title">{al.type}</strong>
                     </div>
                     <div className="alert-actions">
-                      <button
-                        type="button"
-                        className="btn btn-small"
-                        onClick={() => openReason('investigate', al.alert_id)}
-                      >
-                        Indaga
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-small"
-                        onClick={() => openReason('hold', al.alert_id)}
-                      >
-                        Conserva per indagine
-                      </button>
-                      {al.status === 'open' && (
+                      {can('investigate') && (
+                        <button
+                          type="button"
+                          className="btn btn-small"
+                          onClick={() => openReason('investigate', al.alert_id)}
+                        >
+                          Indaga
+                        </button>
+                      )}
+                      {can('hold_create') && (
+                        <button
+                          type="button"
+                          className="btn btn-small"
+                          onClick={() => openReason('hold', al.alert_id)}
+                        >
+                          Conserva per indagine
+                        </button>
+                      )}
+                      {al.status === 'open' && can('investigate') && (
                         <button
                           type="button"
                           className="btn btn-small btn-danger"
@@ -731,10 +746,10 @@ export default function App() {
         <section
           role="tabpanel"
           aria-labelledby="tab-consultations"
-          hidden={tab !== 'consultations'}
+          hidden={tab !== 'consultations' || !can('consultations')}
           className="panel"
         >
-          {me?.role === 'DPO' && (
+          {can('subject_access') && (
             <>
               <p className="muted">
                 Diritto di accesso dell&apos;interessato (art. 15 GDPR): indicare lo pseudonimo completo
@@ -841,39 +856,41 @@ export default function App() {
             un'indagine su un incidente è in corso. Si crea da un allarme (Conserva per indagine) oppure qui,
             per un periodo, per esempio fra due inventari degli agenti biologici.
           </p>
-          <form className="hold-form" onSubmit={handleHoldPeriodSubmit}>
-            <label htmlFor={holdFromId}>
-              Dal
-              <input
-                id={holdFromId}
-                type="datetime-local"
-                value={holdForm.from}
-                onChange={(e) => setHoldForm((f) => ({ ...f, from: e.target.value }))}
-              />
-            </label>
-            <label htmlFor={holdToId}>
-              Al
-              <input
-                id={holdToId}
-                type="datetime-local"
-                value={holdForm.to}
-                onChange={(e) => setHoldForm((f) => ({ ...f, to: e.target.value }))}
-              />
-            </label>
-            <label htmlFor={holdNoteId} className="hold-note">
-              Motivazione
-              <input
-                id={holdNoteId}
-                type="text"
-                maxLength={500}
-                value={holdForm.note}
-                onChange={(e) => setHoldForm((f) => ({ ...f, note: e.target.value }))}
-              />
-            </label>
-            <button type="submit" className="btn btn-primary" disabled={holdForm.loading}>
-              Sospendi cancellazione
-            </button>
-          </form>
+          {can('hold_create') && (
+            <form className="hold-form" onSubmit={handleHoldPeriodSubmit}>
+              <label htmlFor={holdFromId}>
+                Dal
+                <input
+                  id={holdFromId}
+                  type="datetime-local"
+                  value={holdForm.from}
+                  onChange={(e) => setHoldForm((f) => ({ ...f, from: e.target.value }))}
+                />
+              </label>
+              <label htmlFor={holdToId}>
+                Al
+                <input
+                  id={holdToId}
+                  type="datetime-local"
+                  value={holdForm.to}
+                  onChange={(e) => setHoldForm((f) => ({ ...f, to: e.target.value }))}
+                />
+              </label>
+              <label htmlFor={holdNoteId} className="hold-note">
+                Motivazione
+                <input
+                  id={holdNoteId}
+                  type="text"
+                  maxLength={500}
+                  value={holdForm.note}
+                  onChange={(e) => setHoldForm((f) => ({ ...f, note: e.target.value }))}
+                />
+              </label>
+              <button type="submit" className="btn btn-primary" disabled={holdForm.loading}>
+                Sospendi cancellazione
+              </button>
+            </form>
+          )}
           {holdForm.error && (
             <p className="error-banner" role="alert">
               {holdForm.error}
@@ -895,7 +912,7 @@ export default function App() {
                         {h.alert_id ? `Allarme ${shortHex(h.alert_id, 8, 4)}` : 'Periodo'}
                       </strong>
                     </div>
-                    {h.status === 'active' && (
+                    {h.status === 'active' && can('hold_release') && (
                       <button type="button" className="btn btn-small" onClick={() => openReason('release', h.hold_id)}>
                         Revoca
                       </button>

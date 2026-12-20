@@ -30,6 +30,7 @@ Il backend accede al database con un \textbf{utente applicativo a privilegio min
 Il gateway blocca un badge dopo troppi PIN errati consecutivi, ma il blocco è locale e silenzioso: nessuno ne è informato e ogni gateway ha il proprio contatore. Il backend, che vede gli eventi di tutte le porte, genera un allarme \file{PIN_FAILURE_BURST} quando lo stesso pseudonimo raccoglie almeno 3 dinieghi per PIN errato o badge bloccato in 10 minuti, anche su porte diverse o con un PIN corretto in mezzo. È lo schema tipico di un badge clonato usato da chi non conosce il PIN. Si usa l'istante dell'evento, non quello di ricezione, così la regola vale anche per gli eventi arrivati in ritardo dalla coda del gateway. Più tentativi della stessa raffica confluiscono in un unico allarme, che viene esteso. Soglia e intervallo sono parametri di configurazione.
 
 \section{Policy firmata verso il gateway}
+\label{sec:policy-backend}
 
 Nel verso opposto, il backend firma la policy, cioè l'elenco degli pseudonimi attivi con ruoli e turni, con una chiave ECDSA P-256 dedicata, distinta da quelle dei gateway e dell'account di Besu, e la pubblica come messaggio conservato dal broker sul topic della policy del gateway. Il gateway la applica solo se la firma è valida, la versione è più recente di quella installata e la scadenza non è passata.
 

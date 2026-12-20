@@ -11,7 +11,7 @@ Ogni componente della parte server è coperto da test automatici, che si eseguon
 \toprule
 Insieme di test & Che cosa verifica \\
 \midrule
-Backend (\file{npm test}) & Schema e firma degli eventi, duplicati, conflitti e ripetizioni; albero di Merkle e prove di inclusione; ancoraggio con ripresa dopo errori e interruzioni; cancellazione a scadenza e blocchi di conservazione; allarmi; API con utenti nominativi, revoca immediata, indagini, diritto di accesso riservato al DPO; registro degli amministratori con catena, conservazione e ancoraggio; cifratura e ripristino delle copie, con rilevazione di file alterati e chiavi sbagliate \\
+Backend (\file{npm test}) & Schema e firma degli eventi, duplicati, conflitti e ripetizioni; albero di Merkle e prove di inclusione; ancoraggio con ripresa dopo errori e interruzioni; cancellazione a scadenza e blocchi di conservazione; allarmi; API con utenti nominativi, permessi per ruolo, revoca immediata, indagini, diritto di accesso riservato al DPO; registro degli amministratori con catena, conservazione e ancoraggio; cifratura e ripristino delle copie, con rilevazione di file alterati e chiavi sbagliate \\
 Backend con MongoDB (\file{npm run test:mongo}) & Le stesse regole sull'archivio reale, in un database temporaneo eliminato alla fine \\
 Contratti (\file{npx hardhat test}) & Ruoli, sequenza dei lotti e delle teste, finestre, commitment duplicati, cancellazioni, finalità, rifiuto di ether \\
 Vettori di prova & Interoperabilità della firma fra gateway (Python) e backend (Node.js) su eventi validi e alterati \\
@@ -51,7 +51,7 @@ Sulla copia della scheda di memoria del gateway (minaccia M-04) non ci sono bloc
 
 \section{Campagne d'attacco}
 
-I test automatici controllano che ogni regola si comporti come previsto in un caso preparato. Le campagne d'attacco ripetono invece ogni attacco 30 volte, con dati nuovi a ogni prova (chiavi, token, campo o byte alterato scelti a caso), contro il codice vero del backend: ricezione degli eventi, API della dashboard con utenti nominativi, copie cifrate e registro degli amministratori. Il registro su Besu è sostituito da quello in memoria dei test, con le stesse regole dei contratti. Accanto a ogni attacco si esegue 30 volte l'operazione legittima corrispondente (un evento valido, un accesso con un token valido, un'estrazione del DPO, un'indagine motivata, la lettura di una copia integra, la verifica di un registro integro), per controllare che la difesa non blocchi anche chi ne ha diritto.
+I test automatici controllano che ogni regola si comporti come previsto in un caso preparato. Le campagne d'attacco ripetono invece ogni attacco 30 volte, con dati nuovi a ogni prova (chiavi, token, campo o byte alterato scelti a caso), contro il codice vero del backend: ricezione degli eventi, API della dashboard con utenti nominativi e permessi per ruolo, copie cifrate e registro degli amministratori. Il registro su Besu è sostituito da quello in memoria dei test, con le stesse regole dei contratti. Accanto a ogni attacco si esegue 30 volte l'operazione legittima corrispondente (un evento valido, un accesso con un token valido, un'estrazione del DPO, un'indagine motivata, un'operazione fatta dal ruolo che ne ha il permesso, la lettura di una copia integra, la verifica di un registro integro), per controllare che la difesa non blocchi anche chi ne ha diritto.
 
 \begin{table}[ht]
 \centering

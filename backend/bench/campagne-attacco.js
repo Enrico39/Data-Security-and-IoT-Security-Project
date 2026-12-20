@@ -3,7 +3,8 @@
  *
  * Ogni attacco è ripetuto R volte con dati nuovi (chiavi, token, byte alterati
  * scelti a caso) contro i moduli veri del backend: ricezione degli eventi
- * (src/ingest.js), API della dashboard (src/api.js con utenti nominativi),
+ * (src/ingest.js), API della dashboard (src/api.js con utenti nominativi e
+ * permessi per ruolo),
  * copie cifrate (src/backup.js) e registro degli amministratori
  * (src/admin-log.js, src/admin-log-anchor.js). Accanto a ogni attacco si
  * esegue R volte l'operazione legittima corrispondente, per mostrare che la
@@ -181,11 +182,13 @@ const fileUtenti = join(cartella, 'api-users.json');
 const dpo = newToken();
 const attivi = Array.from({ length: R }, () => newToken());
 const revocati = Array.from({ length: R }, () => newToken());
+const biosicurezza = Array.from({ length: R }, () => newToken());
 writeFileSync(fileUtenti, JSON.stringify({
   users: [
     { id: 'dpo', name: 'DPO di prova', role: 'DPO', token_sha256: dpo.tokenSha256, created_at: '2026-12-15T10:00:00Z', revoked_at: null },
     ...attivi.map((t, i) => ({ id: `auditor-${i}`, name: `Auditor ${i}`, role: 'AUDITOR', token_sha256: t.tokenSha256, created_at: '2026-12-15T10:00:00Z', revoked_at: null })),
     ...revocati.map((t, i) => ({ id: `ex-${i}`, name: `Ex ${i}`, role: 'BIOSICUREZZA', token_sha256: t.tokenSha256, created_at: '2026-12-15T10:00:00Z', revoked_at: '2026-12-15T11:00:00Z' })),
+    ...biosicurezza.map((t, i) => ({ id: `bio-${i}`, name: `Biosicurezza ${i}`, role: 'BIOSICUREZZA', token_sha256: t.tokenSha256, created_at: '2026-12-15T10:00:00Z', revoked_at: null })),
   ],
 }));
 
@@ -268,6 +271,33 @@ await campagna({
     }
   },
   legittima: indagineValida,
+});
+
+// Operazioni riservate a un altro ruolo, a rotazione: il responsabile della
+// biosicurezza che indaga, chiude un allarme o legge le consultazioni, il DPO
+// che indaga, verifica una prova o crea un blocco. L'attacco riesce se il
+// backend esegue l'operazione o restituisce lo pseudonimo completo.
+const vietate = [
+  (i) => richiesta('POST', `/api/alerts/${idAllarme}/investigate`, biosicurezza[i].token, { motivazione }),
+  (i) => richiesta('POST', `/api/alerts/${idAllarme}/close`, biosicurezza[i].token, { motivazione }),
+  (i) => richiesta('GET', '/api/consultations', biosicurezza[i].token),
+  () => richiesta('POST', `/api/alerts/${idAllarme}/investigate`, dpo.token, { motivazione }),
+  () => richiesta('POST', '/api/events/gw-02/1/prove', dpo.token, {}),
+  () => richiesta('POST', '/api/holds', dpo.token, { alert_id: idAllarme, motivazione }),
+];
+// Le stesse famiglie di operazioni, fatte dal ruolo che ne ha il permesso.
+const ammesse = [
+  indagineValida,
+  async (i) => (await richiesta('POST', '/api/events/gw-02/1/prove', biosicurezza[i].token, {})).status === 200,
+  async () => (await richiesta('GET', '/api/consultations', dpo.token)).status === 200,
+];
+await campagna({
+  area: 'Dashboard', id: 'A7', attacco: 'Operazione riservata a un altro ruolo (indagine, chiusura, verifica, blocco, consultazioni)', difesa: 'Permessi per ruolo (minimo privilegio)',
+  prova: async (i) => {
+    const r = await vietate[i % vietate.length](i);
+    return r.status < 300 || r.testo.includes(pseudonimo);
+  },
+  legittima: async (i) => ammesse[i % ammesse.length](i),
 });
 
 await new Promise((resolve) => server.close(resolve));

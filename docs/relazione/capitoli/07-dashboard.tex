@@ -53,18 +53,23 @@ Le decisioni di accesso del sistema si possono descrivere con il modello di XACM
 \toprule
  & Soggetto & Azione e risorsa & Condizione & Effetto \\
 \midrule
-D1 & Utente attivo & Lettura di eventi, lotti, allarmi, blocchi e consultazioni & --- & Permit \\
-D2 & Utente attivo & Indagine su un allarme & Motivazione di 10--500 caratteri e notifica sulla catena riuscita & Permit \\
-D3 & Utente attivo & Verifica della prova di un evento & Notifica sulla catena riuscita & Permit \\
-D4 & Utente attivo & Chiusura di un allarme, creazione e revoca di un blocco & Motivazione di 10--500 caratteri & Permit \\
-D5 & Ruolo DPO & Estrazione per il diritto di accesso & Motivazione, finalità \file{DIRITTO_ACCESSO} ammessa e notifica riuscita & Permit \\
-D6 & Altro ruolo & Estrazione per il diritto di accesso & --- & Deny \\
+D1 & Utente attivo & Elenchi di eventi, lotti, allarmi e blocchi & --- & Permit \\
+D2 & \file{AUDITOR} & Indagine su un allarme & Motivazione di 10--500 caratteri e notifica sulla catena riuscita & Permit \\
+D3 & \file{AUDITOR} & Chiusura di un allarme & Motivazione di 10--500 caratteri & Permit \\
+D4 & \file{AUDITOR}, \file{BIOSICUREZZA} & Verifica della prova di un evento & Notifica sulla catena riuscita & Permit \\
+D5 & \file{AUDITOR}, \file{BIOSICUREZZA} & Creazione di un blocco di conservazione & Motivazione di 10--500 caratteri & Permit \\
+D6 & Utente attivo & Revoca di un blocco di conservazione & Motivazione di 10--500 caratteri & Permit \\
+D7 & \file{AUDITOR}, \file{DPO} & Lettura del registro delle consultazioni & --- & Permit \\
+D8 & \file{DPO} & Estrazione per il diritto di accesso & Motivazione, finalità \file{DIRITTO_ACCESSO} ammessa e notifica riuscita & Permit \\
+D9 & Utente attivo & Operazione non ammessa per il suo ruolo & --- & Deny \\
 V1 & Badge attivo nella policy, PIN corretto & Apertura della porta & Regola per il ruolo e il terminale, ora nel turno & Permit \\
 \bottomrule
 \end{tabularx}
 \caption{Regole di accesso della dashboard (D) e del varco (V, capitolo~\ref{cap:terminale}). Ogni richiesta non coperta da una regola è negata.}
 \label{tab:regole}
 \end{table}
+
+Le regole D1--D9 (tabella~\ref{tab:regole}) applicano il \textbf{minimo privilegio}: ogni ruolo ha solo i permessi che gli servono, e una richiesta non ammessa riceve un rifiuto prima che il backend legga qualunque dato. Gli allarmi sono dell'auditor della sicurezza, come dice l'informativa. Il responsabile della biosicurezza ricostruisce le esposizioni dopo un incidente, quindi verifica le prove e crea blocchi, ma non indaga sugli allarmi. Il DPO non indaga e non verifica prove, perché non deve decidere sui trattamenti che sorveglia (art.~38, par.~6, GDPR); vede invece il registro delle consultazioni e può revocare un blocco, perché vigila sulla cancellazione a scadenza. Addetti, turni e revoche dei badge non si gestiscono dalla dashboard: li decide il responsabile della biosicurezza e li applica l'amministratore (sezione~\ref{sec:policy-backend}), così chi può consultare il registro non può anche cambiare chi entra nel laboratorio.
 
 I casi \emph{Indeterminate} sono tutti trattati come rifiuto:
 \begin{itemize}
@@ -76,4 +81,4 @@ I casi \emph{Indeterminate} sono tutti trattati come rifiuto:
 \section{Diritto di accesso dell'interessato}
 \label{sec:accesso}
 
-Quando un addetto chiede i propri dati (art.~15 GDPR), il DPO estrae dalla dashboard tutti gli eventi conservati con il suo pseudonimo, che il responsabile della biosicurezza ricava dall'elenco degli addetti, e li scarica come file da consegnargli. È l'unica operazione riservata a un ruolo: con un utente diverso dal DPO l'API risponde con un rifiuto. Come per le indagini, l'estrazione è notificata sulla catena prima di restituire i dati, ma con la finalità propria \file{DIRITTO_ACCESSO}, così sulla catena si distingue un'indagine di sicurezza dalla risposta a un addetto, secondo il principio di limitazione della finalità. Se la finalità non è ammessa sul contratto, l'estrazione si ferma senza restituire dati.
+Quando un addetto chiede i propri dati (art.~15 GDPR), il DPO estrae dalla dashboard tutti gli eventi conservati con il suo pseudonimo, che il responsabile della biosicurezza ricava dall'elenco degli addetti, e li scarica come file da consegnargli. L'operazione è riservata al DPO (regola D8): con un altro ruolo l'API risponde con un rifiuto. Come per le indagini, l'estrazione è notificata sulla catena prima di restituire i dati, ma con la finalità propria \file{DIRITTO_ACCESSO}, così sulla catena si distingue un'indagine di sicurezza dalla risposta a un addetto, secondo il principio di limitazione della finalità. Se la finalità non è ammessa sul contratto, l'estrazione si ferma senza restituire dati.

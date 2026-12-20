@@ -119,7 +119,7 @@ L'elenco cartaceo, o il file che lo sostituisce, è custodito dal responsabile d
 
 ## 3. Gestione degli utenti della dashboard
 
-1. **Creazione.** Il DPO chiede per iscritto all'amministratore di creare l'utente, indicando persona e ruolo (`AUDITOR`, `BIOSICUREZZA`, `DPO`). L'amministratore esegue `npm run api-user -- --add <id> --name "<nome>" --role <ruolo>` e consegna il token alla persona di persona. Il comando annota la creazione nel registro degli amministratori.
+1. **Creazione.** Il DPO chiede per iscritto all'amministratore di creare l'utente, indicando persona e ruolo (`AUDITOR`, `BIOSICUREZZA`, `DPO`). Il ruolo decide che cosa la persona può fare (tabella dei permessi nel README del backend): si sceglie il ruolo con meno permessi che basta al suo compito. L'amministratore esegue `npm run api-user -- --add <id> --name "<nome>" --role <ruolo>` e consegna il token alla persona di persona. Il comando annota la creazione nel registro degli amministratori.
 2. **Uso.** Il token è personale come una password: non si condivide, non si scrive in chiaro e si conserva in un gestore di password.
 3. **Revoca.** Alla cessazione dell'incarico, o se il token è stato divulgato, il DPO chiede la revoca, che l'amministratore esegue subito con `npm run api-user -- --revoke <id>`. Per un nuovo token si crea un nuovo utente.
 4. **Riesame.** Ogni sei mesi il DPO confronta `npm run api-user -- --list` con gli incarichi in essere e con le voci `api-user` del registro degli amministratori.

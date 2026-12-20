@@ -151,7 +151,7 @@ Il piano agisce soprattutto sulla **rilevabilità** e sull'**attribuzione** degl
 |---|---|---|
 | Backup cifrati a chiave pubblica, prova di ripristino verificata contro Besu, conservazione 30 giorni | Scomparsa (M-17) | `backend/scripts/backup.js`; procedura 5 |
 | Registro degli amministratori con raccolta automatica separata dal backend, cancellazione dopo 12 mesi, testa ancorata su Besu, creazioni e revoche degli utenti registrate | Accesso illegittimo e modifica (M-12) | `backend/scripts/admin-access-log.js`, `blockchain/contracts/AdminLogAnchor.sol`; procedura 4 |
-| Utenti nominativi della dashboard con ruolo, revoca immediata e attribuzione di ogni consultazione | Accesso illegittimo (M-10) | `backend/src/api-users.js`; procedura 3 |
+| Utenti nominativi della dashboard con ruolo e permessi per ruolo, revoca immediata e attribuzione di ogni consultazione | Accesso illegittimo (M-10) | `backend/src/api-users.js`; procedura 3 |
 | Informativa agli addetti | Principio di trasparenza | [06-informativa.md](06-informativa.md) |
 | Procedure di gestione degli incidenti e delle violazioni, degli addetti, degli utenti, degli amministratori e delle copie | Tutti gli eventi | [07-procedure.md](07-procedure.md) |
 | Estrazione tracciata degli eventi di un addetto, riservata al DPO, per il diritto di accesso | Diritto di accesso (2.2) | `POST /api/subject-access`, scheda "Consultazioni"; procedura 2.6 |

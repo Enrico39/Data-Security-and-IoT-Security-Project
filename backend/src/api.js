@@ -3,7 +3,7 @@
  *
  * Espone solo gli endpoint necessari alla consultazione e verifica:
  * - GET  /api/health                          stato del servizio (pubblico, senza dati)
- * - GET  /api/me                              utente collegato: identificativo, nome e ruolo
+ * - GET  /api/me                              utente collegato: identificativo, nome, ruolo e permessi
  * - POST /api/subject-access                  solo DPO: eventi di un interessato, per il diritto di accesso
  * - GET  /api/overview                        riepilogo contatori, gateway e stato Besu
  * - GET  /api/events                          eventi verificati con filtri
@@ -23,6 +23,10 @@
  * Il token è personale (src/api-users.js): ogni consultazione registra chi
  * l'ha fatta e con quale ruolo, e il ruolo viene notificato anche on-chain.
  * Senza file degli utenti vale il token unico API_AUDITOR_TOKEN (ruolo AUDITOR).
+ *
+ * Minimo privilegio: ogni rotta richiede un permesso e ogni ruolo ha solo i
+ * permessi che gli servono (PERMISSIONS). Una richiesta non ammessa riceve
+ * 403 prima di leggere qualunque dato, e il rifiuto finisce nel log.
  *
  * Minimizzazione e accountability (art. 5 GDPR, registro dei trattamenti T2):
  * - gli elenchi mostrano solo uno pseudonimo abbreviato, sufficiente a
@@ -58,8 +62,38 @@ const PURPOSE = 'AUDIT_SICUREZZA';
  */
 const ACCESS_PURPOSE = 'DIRITTO_ACCESSO';
 
-/** Ruolo autorizzato a rispondere alle richieste di accesso. */
-const ACCESS_ROLE = 'DPO';
+/**
+ * Permessi di ciascun ruolo della dashboard (minimo privilegio).
+ *
+ * - read: elenchi pseudonimizzati (riepilogo, eventi, lotti, allarmi, blocchi);
+ * - investigate: indagine e chiusura degli allarmi, che l'informativa
+ *   assegna all'auditor della sicurezza;
+ * - prove: verifica della prova di un evento contro Besu;
+ * - hold_create, hold_release: creazione e revoca dei blocchi di conservazione;
+ * - consultations: registro delle consultazioni;
+ * - subject_access: estrazione per il diritto di accesso (art. 15 GDPR).
+ *
+ * Il responsabile della biosicurezza ricostruisce le esposizioni (verifica
+ * delle prove, blocchi) ma non indaga sugli allarmi. Il DPO non indaga e non
+ * verifica prove, per non decidere sui trattamenti che sorveglia
+ * (art. 38, par. 6 GDPR); risponde al diritto di accesso, vede il registro
+ * delle consultazioni e può revocare un blocco, perché vigila sulla
+ * cancellazione a scadenza.
+ */
+export const PERMISSIONS = Object.freeze({
+  AUDITOR: Object.freeze(['read', 'investigate', 'prove', 'hold_create', 'hold_release', 'consultations']),
+  BIOSICUREZZA: Object.freeze(['read', 'prove', 'hold_create', 'hold_release']),
+  DPO: Object.freeze(['read', 'hold_release', 'consultations', 'subject_access']),
+});
+
+/**
+ * Permessi di un ruolo; un ruolo sconosciuto non ha permessi.
+ * @param {string} role
+ * @returns {readonly string[]}
+ */
+export function permissionsOf(role) {
+  return Object.hasOwn(PERMISSIONS, role) ? PERMISSIONS[role] : [];
+}
 
 /** Lunghezza minima e massima della motivazione di indagini e chiusure. */
 const NOTE_MIN = 10;
@@ -195,12 +229,26 @@ export function createApiApp({
     next();
   });
 
+  /**
+   * Middleware che ammette la richiesta solo se il ruolo ha il permesso.
+   * @param {string} permission
+   */
+  const allow = (permission) => (req, res, next) => {
+    const { id, role } = res.locals.actor;
+    if (permissionsOf(role).includes(permission)) {
+      next();
+      return;
+    }
+    log('warn', 'operazione non consentita al ruolo', { user: id, role, permission, method: req.method, path: req.path });
+    res.status(403).json({ error: `Operazione non consentita al ruolo ${role}` });
+  };
+
   app.get('/api/me', (_req, res) => {
     const { id, name, role } = res.locals.actor;
-    res.json({ id, name, role });
+    res.json({ id, name, role, permissions: permissionsOf(role) });
   });
 
-  app.get('/api/overview', async (_req, res, next) => {
+  app.get('/api/overview', allow('read'), async (_req, res, next) => {
     try {
       const [stats, gateways] = await Promise.all([store.getStats(), store.listGateways()]);
       res.json({
@@ -217,7 +265,7 @@ export function createApiApp({
     }
   });
 
-  app.get('/api/events', async (req, res, next) => {
+  app.get('/api/events', allow('read'), async (req, res, next) => {
     try {
       const limit = parseLimit(req.query.limit, 50);
       const gatewayId = typeof req.query.gateway_id === 'string' && req.query.gateway_id ? req.query.gateway_id : undefined;
@@ -247,7 +295,7 @@ export function createApiApp({
     }
   });
 
-  app.get('/api/batches', async (req, res, next) => {
+  app.get('/api/batches', allow('read'), async (req, res, next) => {
     try {
       const limit = parseLimit(req.query.limit, 50);
       const onlyWithEvents = req.query.only_with_events === 'true' || req.query.only_with_events === '1';
@@ -270,7 +318,7 @@ export function createApiApp({
     }
   });
 
-  app.get('/api/alerts', async (req, res, next) => {
+  app.get('/api/alerts', allow('read'), async (req, res, next) => {
     try {
       const rawStatus = req.query.status;
       const status = rawStatus === 'open' || rawStatus === 'closed' ? rawStatus : 'all';
@@ -296,7 +344,7 @@ export function createApiApp({
     }
   });
 
-  app.post('/api/alerts/:alertId/investigate', async (req, res, next) => {
+  app.post('/api/alerts/:alertId/investigate', allow('investigate'), async (req, res, next) => {
     try {
       const { alertId } = req.params;
       const note = readNote(req.body);
@@ -365,7 +413,7 @@ export function createApiApp({
     }
   });
 
-  app.post('/api/alerts/:alertId/close', async (req, res, next) => {
+  app.post('/api/alerts/:alertId/close', allow('investigate'), async (req, res, next) => {
     try {
       const { alertId } = req.params;
       const note = readNote(req.body);
@@ -410,7 +458,7 @@ export function createApiApp({
   // cancellazione a scadenza dei lotti e degli allarmi di un intervallo,
   // finché un'indagine su un incidente è in corso. Richiedono l'ancoraggio,
   // perché la cancellazione lavora per finestre.
-  app.get('/api/holds', async (req, res, next) => {
+  app.get('/api/holds', allow('read'), async (req, res, next) => {
     try {
       if (!windowMs) {
         res.json({ items: [] });
@@ -424,7 +472,7 @@ export function createApiApp({
     }
   });
 
-  app.post('/api/holds', async (req, res, next) => {
+  app.post('/api/holds', allow('hold_create'), async (req, res, next) => {
     try {
       if (!windowMs) {
         res.status(503).json({ error: 'Ancoraggio disattivato: i blocchi richiedono le finestre dei lotti' });
@@ -504,7 +552,7 @@ export function createApiApp({
     }
   });
 
-  app.post('/api/holds/:holdId/release', async (req, res, next) => {
+  app.post('/api/holds/:holdId/release', allow('hold_release'), async (req, res, next) => {
     try {
       if (!windowMs) {
         res.status(503).json({ error: 'Ancoraggio disattivato' });
@@ -544,7 +592,7 @@ export function createApiApp({
     }
   });
 
-  app.get('/api/consultations', async (req, res, next) => {
+  app.get('/api/consultations', allow('consultations'), async (req, res, next) => {
     try {
       const limit = parseLimit(req.query.limit, 50);
       const records = await store.listConsultations({ limit });
@@ -573,12 +621,8 @@ export function createApiApp({
   // Diritto di accesso (art. 15 GDPR): il DPO estrae tutti gli eventi
   // conservati di un addetto, a partire dal suo pseudonimo, per consegnarli
   // all'interessato. È l'unica operazione riservata a un ruolo.
-  app.post('/api/subject-access', async (req, res, next) => {
+  app.post('/api/subject-access', allow('subject_access'), async (req, res, next) => {
     try {
-      if (res.locals.actor.role !== ACCESS_ROLE) {
-        res.status(403).json({ error: 'Solo il DPO può estrarre i dati di un interessato' });
-        return;
-      }
       const note = readNote(req.body);
       if (!note) {
         res.status(400).json({ error: NOTE_ERROR });
@@ -646,7 +690,7 @@ export function createApiApp({
     }
   });
 
-  app.post('/api/events/:gatewayId/:seq/prove', async (req, res, next) => {
+  app.post('/api/events/:gatewayId/:seq/prove', allow('prove'), async (req, res, next) => {
     try {
       if (!registry || !windowMs) {
         res.status(503).json({ error: 'Ancoraggio su Besu non attivo' });

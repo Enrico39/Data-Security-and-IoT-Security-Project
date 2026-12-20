@@ -13,7 +13,7 @@ npm ci --ignore-scripts
 npm run dev
 ```
 
-3. Aprire `http://127.0.0.1:5173` e autenticarsi con il proprio token. In alto compaiono nome e ruolo di chi è collegato.
+3. Aprire `http://127.0.0.1:5173` e autenticarsi con il proprio token. In alto compaiono nome e ruolo di chi è collegato; la dashboard mostra solo i comandi ammessi per quel ruolo (il backend rifiuta comunque gli altri).
 
 ## Sicurezza
 

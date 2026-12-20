@@ -151,6 +151,20 @@ npm run api-user -- --revoke m.rossi                                     # revoc
 - Se il file degli utenti non è valido, l'API rifiuta tutti invece di accettare un elenco sbagliato.
 - La dashboard mostra in alto nome e ruolo di chi è collegato.
 
+**Permessi per ruolo (minimo privilegio).** Ogni ruolo può fare solo ciò che gli serve (`PERMISSIONS` in `src/api.js`). Una richiesta non ammessa riceve `403` prima di leggere qualunque dato, e il rifiuto finisce nel log del backend; la dashboard nasconde i comandi non ammessi leggendo i permessi da `GET /api/me`.
+
+| Operazione | AUDITOR | BIOSICUREZZA | DPO |
+| --- | --- | --- | --- |
+| Elenchi pseudonimizzati (riepilogo, eventi, lotti, allarmi, blocchi) | sì | sì | sì |
+| Indagine e chiusura degli allarmi | sì | no | no |
+| Verifica della prova di un evento | sì | sì | no |
+| Creazione di un blocco di conservazione | sì | sì | no |
+| Revoca di un blocco di conservazione | sì | sì | sì |
+| Registro delle consultazioni | sì | no | sì |
+| Diritto di accesso (art. 15) | no | no | sì |
+
+Gli allarmi sono dell'auditor della sicurezza, come dice l'informativa. Il responsabile della biosicurezza ricostruisce le esposizioni dopo un incidente (verifica delle prove e blocchi), ma non indaga sugli allarmi. Il DPO non indaga e non verifica prove, per non decidere sui trattamenti che sorveglia (art. 38, par. 6, GDPR); risponde al diritto di accesso, vede il registro delle consultazioni e può revocare un blocco, perché vigila sulla cancellazione a scadenza. Addetti, turni e revoche dei badge non si gestiscono dalla dashboard: li decide il responsabile della biosicurezza e li applica l'amministratore con `npm run policy`, e ogni modifica entra nel registro degli amministratori.
+
 **Token unico (compatibilità).** Finché non si crea il primo utente, vale il token unico `API_AUDITOR_TOKEN` del `.env` (almeno 32 caratteri casuali, `openssl rand -hex 32`), con ruolo `AUDITOR`. Dal primo utente in poi il token unico non è più accettato.
 
 Le regole seguono il registro dei trattamenti (`docs/compliance/`):
@@ -170,8 +184,6 @@ cd ../blockchain
 ```
 
 Senza, l'estrazione viene rifiutata con un messaggio che indica questo comando, e nessun dato viene restituito.
-
-Limite: a parte il diritto di accesso, riservato al DPO, l'API distingue le persone ma non limita le operazioni per ruolo (tutti i ruoli possono indagare, chiudere e conservare). Altre restrizioni per ruolo sono un'evoluzione possibile.
 
 ## Ancoraggio dei lotti
 

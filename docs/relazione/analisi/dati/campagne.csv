@@ -11,6 +11,7 @@ Dashboard,A3,Impronta letta dal file degli utenti usata come token,Solo impronte
 Dashboard,A4,Estrazione per il diritto di accesso da un utente non DPO,Regola riservata al DPO,30,0,30
 Dashboard,A5,Indagine senza una motivazione valida,Motivazione obbligatoria,30,0,30
 Dashboard,A6,Indagine mentre la notifica sulla catena non riesce,Notifica prima dei dati,30,0,30
+Dashboard,A7,"Operazione riservata a un altro ruolo (indagine, chiusura, verifica, blocco, consultazioni)",Permessi per ruolo (minimo privilegio),30,0,30
 Copie,B1,Un byte del contenuto cifrato alterato,AES-256-GCM (autenticazione),30,0,30
 Copie,B2,Intestazione in chiaro alterata,Intestazione autenticata,30,0,30
 Copie,B3,Lettura con una chiave privata diversa,Cifratura per la chiave pubblica di backup,30,0,30

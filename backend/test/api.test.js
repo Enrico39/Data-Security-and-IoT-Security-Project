@@ -10,7 +10,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { PinFailureDetector } from '../src/alerts.js';
 import { BatchAnchorer } from '../src/anchor/anchorer.js';
-import { createApiApp } from '../src/api.js';
+import { PERMISSIONS, createApiApp, permissionsOf } from '../src/api.js';
 import { createAuthenticator, newToken } from '../src/api-users.js';
 import { loadConfig } from '../src/config.js';
 import { MemoryEventStore } from '../src/store/memory-store.js';
@@ -386,8 +386,8 @@ describe('utenti nominativi della dashboard', () => {
   const get = (path, token) => fetch(`${baseUrl}${path}`, { headers: { Authorization: `Bearer ${token}` } });
 
   it('riconosce ogni persona dal proprio token', async () => {
-    assert.deepEqual(await (await get('/api/me', dpo.token)).json(), { id: 'l.bianchi', name: 'Laura Bianchi', role: 'DPO' });
-    assert.deepEqual(await (await get('/api/me', audit.token)).json(), { id: 'm.rossi', name: 'Mario Rossi', role: 'AUDITOR' });
+    assert.deepEqual(await (await get('/api/me', dpo.token)).json(), { id: 'l.bianchi', name: 'Laura Bianchi', role: 'DPO', permissions: [...PERMISSIONS.DPO] });
+    assert.deepEqual(await (await get('/api/me', audit.token)).json(), { id: 'm.rossi', name: 'Mario Rossi', role: 'AUDITOR', permissions: [...PERMISSIONS.AUDITOR] });
   });
 
   it('rifiuta il token unico, i token revocati e quelli sconosciuti', async () => {
@@ -399,14 +399,14 @@ describe('utenti nominativi della dashboard', () => {
   it('registra chi agisce e notifica on-chain il suo ruolo', async () => {
     const res = await fetch(`${baseUrl}/api/holds`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${dpo.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ motivazione: 'Verifica richiesta dal DPO', from: new Date(T0).toISOString(), to: new Date(T0 + WINDOW_MS).toISOString() }),
+      headers: { Authorization: `Bearer ${audit.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ motivazione: 'Verifica richiesta dall\'auditor', from: new Date(T0).toISOString(), to: new Date(T0 + WINDOW_MS).toISOString() }),
     });
     assert.equal(res.status, 201);
-    const body = await (await get('/api/consultations', audit.token)).json();
+    const body = await (await get('/api/consultations', dpo.token)).json();
     const entry = body.items.find((c) => c.action === 'create_hold');
-    assert.equal(entry.actor_id, 'l.bianchi');
-    assert.equal(entry.role, 'DPO');
+    assert.equal(entry.actor_id, 'm.rossi');
+    assert.equal(entry.role, 'AUDITOR');
   });
 
   it('applica subito una revoca, senza riavvio', async () => {
@@ -520,4 +520,89 @@ describe('diritto di accesso dell\'interessato', () => {
       registry.allowedPurposes.add('DIRITTO_ACCESSO');
     }
   });
+});
+
+describe('permessi per ruolo (minimo privilegio)', () => {
+  let server;
+  let baseUrl;
+  let dir;
+  let registry;
+  const tokens = { AUDITOR: newToken(), BIOSICUREZZA: newToken(), DPO: newToken() };
+
+  before(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'api-users-'));
+    const file = join(dir, 'api-users.json');
+    writeFileSync(file, JSON.stringify({
+      users: Object.entries(tokens).map(([role, t], i) => ({
+        id: `utente-${i}`, name: `Utente ${role}`, role, token_sha256: t.tokenSha256, created_at: '2026-12-15T10:00:00Z', revoked_at: null,
+      })),
+    }));
+    const store = new MemoryEventStore();
+    const clock = { now: T0 };
+    registry = new FakeRegistry(clock);
+    await receive(store, 'gw-a', 1, T0 + 10_000);
+    clock.now = T0 + WINDOW_MS + 30_000;
+    const anchorer = new BatchAnchorer({ store, registry, now: () => new Date(clock.now), startedAt: new Date(T0), log: () => {} });
+    await anchorer.init();
+    await anchorer.runOnce();
+    const app = createApiApp({ store, authenticator: createAuthenticator({ usersFile: file }), registry, windowMs: WINDOW_MS });
+    await new Promise((resolve) => {
+      server = app.listen(0, '127.0.0.1', resolve);
+    });
+    baseUrl = `http://127.0.0.1:${server.address().port}`;
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    rmSync(dir, { recursive: true });
+  });
+
+  const motivazione = 'Prova dei permessi per ruolo';
+  const window = { from: new Date(T0).toISOString(), to: new Date(T0 + WINDOW_MS).toISOString() };
+  /** Ogni rotta protetta con il permesso che richiede. */
+  const ROUTES = [
+    ['GET', '/api/overview', null, 'read'],
+    ['GET', '/api/events', null, 'read'],
+    ['GET', '/api/batches', null, 'read'],
+    ['GET', '/api/alerts', null, 'read'],
+    ['GET', '/api/holds', null, 'read'],
+    ['POST', '/api/alerts/inesistente/investigate', { motivazione }, 'investigate'],
+    ['POST', '/api/alerts/inesistente/close', { motivazione }, 'investigate'],
+    ['POST', '/api/events/gw-a/1/prove', {}, 'prove'],
+    ['POST', '/api/holds', { motivazione, ...window }, 'hold_create'],
+    ['POST', '/api/holds/inesistente/release', { motivazione }, 'hold_release'],
+    ['GET', '/api/consultations', null, 'consultations'],
+    ['POST', '/api/subject-access', { subject: DEMO_SUBJECT, motivazione }, 'subject_access'],
+  ];
+
+  const call = (method, path, body, token) => fetch(`${baseUrl}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  it('assegna a ogni ruolo solo i permessi previsti', () => {
+    assert.deepEqual(permissionsOf('AUDITOR'), ['read', 'investigate', 'prove', 'hold_create', 'hold_release', 'consultations']);
+    assert.deepEqual(permissionsOf('BIOSICUREZZA'), ['read', 'prove', 'hold_create', 'hold_release']);
+    assert.deepEqual(permissionsOf('DPO'), ['read', 'hold_release', 'consultations', 'subject_access']);
+    assert.deepEqual(permissionsOf('ROOT'), []);
+    assert.deepEqual(permissionsOf('constructor'), []);
+  });
+
+  for (const role of Object.keys(tokens)) {
+    it(`${role}: 403 sulle rotte non ammesse, prima di leggere dati e senza notifiche on-chain`, async () => {
+      for (const [method, path, body, permission] of ROUTES) {
+        const accessesBefore = registry.accesses.length;
+        const res = await call(method, path, body, tokens[role].token);
+        if (permissionsOf(role).includes(permission)) {
+          assert.notEqual(res.status, 403, `${role} ${method} ${path}`);
+          assert.ok(res.status < 500, `${role} ${method} ${path}: ${res.status}`);
+        } else {
+          assert.equal(res.status, 403, `${role} ${method} ${path}`);
+          assert.match((await res.json()).error, new RegExp(role));
+          assert.equal(registry.accesses.length, accessesBefore, `${role} ${method} ${path}: notifica inattesa`);
+        }
+      }
+    });
+  }
 });
