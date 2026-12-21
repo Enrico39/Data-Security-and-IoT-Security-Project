@@ -1,7 +1,7 @@
 \chapter{Verifiche}
 \label{cap:verifiche}
 
-Ogni componente della parte server è coperto da test automatici, che si eseguono senza hardware e senza servizi esterni, e da prove con i servizi reali. Le verifiche sono riproducibili da qualunque componente del gruppo con i comandi indicati nei README.
+Ogni componente del gateway e della parte server è coperto da test automatici, che si eseguono senza hardware e senza servizi esterni, e da prove con i servizi reali. Le verifiche sono riproducibili da qualunque componente del gruppo con i comandi indicati nei README.
 
 \section{Test automatici}
 
@@ -11,6 +11,7 @@ Ogni componente della parte server è coperto da test automatici, che si eseguon
 \toprule
 Insieme di test & Che cosa verifica \\
 \midrule
+Gateway (\file{python -m unittest}) & Scenari in turno, fuori turno e coda offline con conferma; backoff progressivo e blocco definitivo PIN; filtro dei PIN deboli; rifiuto di badge sconosciuti, revocati e policy scaduta; replay, sessioni errate, annullamento e timeout; verifica firma e anti-rollback delle policy remote; firma deterministica ECDSA RFC~6979 \\
 Backend (\file{npm test}) & Schema e firma degli eventi, duplicati, conflitti e ripetizioni; albero di Merkle e prove di inclusione; ancoraggio con ripresa dopo errori e interruzioni; cancellazione a scadenza e blocchi di conservazione; allarmi; API con utenti nominativi, permessi per ruolo, revoca immediata, indagini, diritto di accesso riservato al DPO; registro degli amministratori con catena, conservazione e ancoraggio; cifratura e ripristino delle copie, con rilevazione di file alterati e chiavi sbagliate \\
 Backend con MongoDB (\file{npm run test:mongo}) & Le stesse regole sull'archivio reale, in un database temporaneo eliminato alla fine \\
 Contratti (\file{npx hardhat test}) & Ruoli, sequenza dei lotti e delle teste, finestre, commitment duplicati, cancellazioni, finalità, rifiuto di ether \\

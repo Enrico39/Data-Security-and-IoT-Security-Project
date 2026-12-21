@@ -8,13 +8,20 @@ Il livello di porta è suddiviso in due dispositivi con ruoli distinti: un \text
 
 Il terminale (\file{firmware/terminal_2fa/terminal_2fa.ino}) acquisisce i due fattori di autenticazione e fornisce riscontro visivo all'addetto. Non conserva credenziali, elenchi di utenti né chiavi crittografiche di sistema: ogni decisione spetta al gateway.
 
-\paragraph{Componenti e cablaggio.} Il banco collaudato collega l'Arduino Uno al Raspberry Pi tramite cavo USB (lasciando quindi liberi i pin \file{D0} e \file{D1}, condivisi internamente dalla scheda con la seriale USB) e collega direttamente all'Uno quattro periferiche:
+\paragraph{Componenti e cablaggio.} L'Arduino Uno è collegato al Raspberry Pi tramite cavo USB (che trasporta la seriale locale) e gestisce direttamente quattro periferiche (figura~\ref{fig:cablaggio}; la mappatura puntuale dei collegamenti è documentata in \file{docs/hardware/current_wiring.md}):
 \begin{itemize}
-  \item \textbf{Lettore NFC} \file{RC522 MINI} (13,56~MHz, alimentato a 3,3~V) su bus SPI hardware (\file{D10}--\file{D13}, con \file{RST} a 3,3~V); per la protezione a lungo termine degli ingressi a 3,3~V sono documentati partitori 1~k$\Omega$/2~k$\Omega$ sulle linee in uscita dall'Uno;
-  \item \textbf{Tastierino passivo 3$\times$4} collegato con sette fili diretti senza shift register né alimentazione esterna: righe su \file{D7}, \file{D8}, \file{D9}, \file{A0} e colonne con pull-up interne su \file{A1}, \file{A2}, \file{A3} (sul banco \file{gw-01} è mantenuta una variante dedicata in \file{firmware/terminal_2fa_gw01/} con connettore specchiato e riga~4 su \file{D4});
-  \item \textbf{Display OLED} I\textsuperscript{2}C (\file{HW-787AB}) pilotato in software su \file{A4} (\file{SDA}) e \file{A5} (\file{SCL}) in configurazione open-drain (\file{LOW}/\file{INPUT}, senza pull-up a 5~V), alimentato a 3,3~V;
-  \item \textbf{LED bicolore} (\file{KY-011}) collegato provvisoriamente ai pin \file{D5} (rosso) e \file{D6} (verde) con resistenza di limitazione in serie, poiché il Raspberry Pi Zero W usato sul banco non ha header GPIO saldati. Il modulo \file{gateway/led.py} è già predisposto per pilotare il LED direttamente dai GPIO del Pi. Il LED verde rappresenta una finestra di apertura simulata di cinque secondi, non un ingresso fisico osservato.
+  \item \textbf{Lettore NFC} \file{RC522 MINI} (13,56~MHz, alimentato a 3,3~V) collegato su bus SPI;
+  \item \textbf{Tastierino passivo 3$\times$4} a matrice di righe e colonne collegato direttamente ai pin digitali della scheda, senza alimentazione esterna;
+  \item \textbf{Display OLED} I\textsuperscript{2}C (\file{HW-787AB}) alimentato a 3,3~V, impiegato per mostrare all'addetto lo stato della sessione e il mascheramento del PIN;
+  \item \textbf{LED bicolore} (\file{KY-011}) collegato provvisoriamente all'Arduino Uno poiché il Raspberry Pi Zero W usato sul banco non ha header GPIO saldati. Il modulo \file{gateway/led.py} è già predisposto per pilotare il LED direttamente dai GPIO del Pi. Il LED verde rappresenta una finestra di apertura simulata di cinque secondi, non un ingresso fisico osservato.
 \end{itemize}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.78\textwidth]{cablaggio-terminale}
+\caption{Schema di collegamento di riferimento del terminale su Arduino Uno (lettore NFC RC522 MINI, display OLED, tastierino passivo 3$\times$4 e LED bicolore provvisorio).}
+\label{fig:cablaggio}
+\end{figure}
 
 \paragraph{Lettura del badge e limiti di Crypto1.} Quando la sessione è armata, il firmware rileva la carta, ne verifica la compatibilità MIFARE Classic 1K e autentica il settore~1 (blocco~4) con protocollo challenge-response Crypto1 e chiave A di fabbrica. Gli errori RF transitori (timeout, collisione, errore di CRC) mostrano \file{ERRORE LETTURA / RIPROVA} senza chiudere la sessione; carte incompatibili o autenticazioni fallite producono \file{BADGE_FAIL} e chiudono il tentativo. Poiché la chiave di fabbrica è pubblica e Crypto1 è crittograficamente compromesso, la sola presentazione del badge non costituisce un fattore di possesso resistente alla clonazione: il secondo fattore PIN e i controlli di blocco del gateway mitigano l'uso di un badge clonato (tabella~\ref{tab:pin}).
 
@@ -36,7 +43,8 @@ Uno $\rightarrow$ Pi & \file{BADGE_FAIL <id>} & Carta incompatibile o autenticaz
 Pi $\rightarrow$ Uno & \file{ASK <id>} / \file{DENY <id>} & Badge associato ad addetto attivo e non bloccato, oppure rifiuto immediato \\
 Uno $\rightarrow$ Pi & \file{PIN <id> <6 cifre>} & Invio unico del PIN alla conferma con \texttt{\#} \\
 Pi $\rightarrow$ Uno & \file{ALLOW <id>} / \file{DENY <id>} & Esito finale dopo verifica PIN e policy; comanda il LED per 5~s \\
-Entrambe & \file{CANCEL <id>} / \file{TIMEOUT <id>} & Annullamento esplicito o scadenza del tentativo \\
+Uno $\rightarrow$ Pi & \file{TIMEOUT <id>} & Scadenza della finestra di 30~s o dell'attesa dell'esito (6~s) \\
+Entrambe & \file{CANCEL <id>} & Annullamento esplicito del tentativo (tasto \file{*}, settima cifra o comando di annullamento) \\
 \bottomrule
 \end{tabularx}
 \caption{Protocollo seriale tra Arduino Uno e Raspberry Pi.}
@@ -49,6 +57,15 @@ Il collegamento seriale trasporta il PIN in chiaro e assume che cavo e connettor
 \label{sec:gateway}
 
 Il servizio Python in \file{gateway/} gira su Raspberry Pi Zero W (\file{armv6l}) e implementa la macchina a stati della sessione (\file{controller.py}), la crittografia (\file{crypto_utils.py}), la valutazione della policy (\file{policy.py}), la persistenza locale (\file{db.py}) e il client MQTT su TLS~1.3 con autenticazione reciproca (\file{mqtt_client.py}).
+
+\paragraph{Flusso di sessione e controlli preliminari.} La figura~\ref{fig:sessione-2fa} riassume l'ordine delle verifiche eseguite dal gateway su ogni sessione. Alla ricezione di \file{BADGE_OK}, prima ancora di inviare \file{ASK} per richiedere il PIN, il gateway calcola lo pseudonimo dell'UID e verifica nell'ordine: che l'operatore sia registrato (\file{BADGE_UNKNOWN}), che la policy locale sia presente e non scaduta (\file{POLICY_EXPIRED}), che il badge non sia stato revocato (\file{BADGE_REVOKED}) e che l'operatore non sia sottoposto a blocco PIN (\file{PIN_LOCKED}). Se uno qualsiasi di questi controlli fallisce, la sessione viene chiusa immediatamente con \file{DENY} e un evento firmato \file{ACCESS_DENIED}: in questo modo un badge sconosciuto, revocato o bloccato non richiede l'inserimento del PIN e non può innescare il calcolo Argon2id ($\approx$2,0~s), evitando sia esposizioni inutili del secondo fattore sia un esaurimento della CPU del Pi Zero W.
+
+\begin{figure}[ht]
+\centering
+\resizebox{\textwidth}{!}{\input{figure/sessione-2fa}}
+\caption{Sequenza di una sessione di autenticazione 2FA tra Arduino Uno e Raspberry Pi, con separazione tra controlli preliminari pre-PIN e verifica completa di PIN e policy.}
+\label{fig:sessione-2fa}
+\end{figure}
 
 \paragraph{PIN casuale a sei cifre, Argon2id e blocchi progressivi.} Durante il provisioning (\file{provision.py add-operator}) il gateway genera un PIN casuale di sei cifre tramite generatore crittografico del sistema operativo (\file{secrets}), scartando automaticamente combinazioni deboli mediante \file{validate_pin()}: cifre ripetute o con meno di tre valori distinti, blocchi ripetuti (\file{ABCABC}), sequenze crescenti o decrescenti, figure geometriche sul tastierino e formati data (\file{GGMMAA}, \file{AAMMGG}, \file{AAAAMM}). Restano ammessi 931.757~PIN su 1.000.000.
 
@@ -71,19 +88,19 @@ La chiave segreta $K_{\mathrm{pseud}}$ (32~byte casuali) risiede esclusivamente 
 
 \paragraph{Policy locale firmata e funzionamento offline.} L'autorizzazione è separata dall'autenticazione ed è sempre eseguita localmente sul Pi, così che il varco resti operativo anche in assenza di rete. La policy descrive gli pseudonimi attivi con il relativo ruolo, le regole di turno (giorni della settimana e fasce orarie nel fuso \file{Europe/Rome}, inclusi i turni a cavallo della mezzanotte) e la data di scadenza \file{expires_at}.
 
-Alla creazione locale (\file{provision.py init}) la policy ha validità predefinita di \textbf{24~ore}; quando scade, il gateway applica un comportamento \emph{fail-closed} e nega ogni accesso (\file{POLICY_EXPIRED}). Gli aggiornamenti remoti arrivano sul topic \file{ac/v1/<gateway>/policy} (capitolo~\ref{cap:broker}) e vengono applicati soltanto se superano tre verifiche:
+Alla creazione locale (\file{provision.py init}) la policy ha validità predefinita di \textbf{24~ore}; in esercizio viene sostituita dalla policy firmata dal backend, che estende la finestra offline a \textbf{72~ore} con rinnovo automatico ogni 6~ore (sezione~\ref{sec:policy-backend}). Quando la policy scade, il gateway applica un comportamento \emph{fail-closed} e nega ogni accesso (\file{POLICY_EXPIRED}). Gli aggiornamenti remoti arrivano sul topic \file{ac/v1/<gateway>/policy} (capitolo~\ref{cap:broker}) e vengono applicati soltanto se superano tre verifiche:
 \begin{enumerate}
   \item validità della firma \file{ECDSA P-256} (\file{ES256}) sull'oggetto \file{policy} in forma canonica RFC~8785, verificata con la chiave pubblica dedicata \file{secrets/policy_public.pem};
   \item controllo anti-rollback: il numero di versione \file{version} deve essere strettamente maggiore della versione corrente;
   \item validità temporale: \file{expires_at} deve essere successivo all'istante corrente.
 \end{enumerate}
-Ad aggiornamento riuscito il gateway salva la nuova policy in SQLite ed emette un evento firmato \file{POLICY_APPLIED}. Un addetto con badge e PIN validi ma fuori turno riceve comunque \file{ACCESS_DENIED} con motivazione \file{OUT_OF_SHIFT}.
+Ad aggiornamento riuscito il gateway salva la nuova policy in SQLite ed emette un evento firmato \file{POLICY_APPLIED}. Un addetto con badge e PIN validi ma fuori turno riceve comunque \file{ACCESS_DENIED} con motivazione \file{OUT_OF_SHIFT}. Poiché il Raspberry Pi Zero W non dispone di un orologio hardware a batteria (RTC), l'orario di sistema è sincronizzato via NTP quando la rete è attiva: un riavvio prolungato completamente offline può quindi introdurre uno scostamento che incide sulla valutazione dei turni, sulla scadenza \file{expires_at} e sui timestamp \file{ts} degli eventi (limite dell'hardware di banco, mitigabile in produzione con un modulo RTC esterno).
 
 \paragraph{Firma degli eventi alla fonte.} Ogni evento di accesso o di sistema (\file{ACCESS_GRANTED}, \file{ACCESS_DENIED}, \file{SIMULATED_UNLOCK_ENDED}, \file{GATEWAY_STARTED}, \file{POLICY_APPLIED}) contiene il progressivo \file{seq}, il timestamp UTC, il contesto di protocollo \file{unisa-ac/event/v1}, l'hash canonico della policy applicata (\file{policy_hash}), l'esito dei singoli fattori e il flag \file{online}. Prima della firma l'oggetto \file{event} viene serializzato in forma canonica deterministica secondo \textbf{RFC~8785} (JCS)~\cite{rfc8785} e firmato con \textbf{ECDSA P-256} (\file{ES256})~\cite{fips186} e nonce deterministico \textbf{RFC~6979}~\cite{rfc6979}. L'uso di RFC~6979 elimina il rischio di riuso del nonce crittografico dovuto a scarsa entropia all'avvio su hardware embedded. Sul Raspberry Pi Zero W la canonicalizzazione e la firma richiedono circa 200~ms.
 
 La chiave privata di firma (\file{secrets/gateway.key}, permessi \file{0600}) è distinta dalla chiave di pseudonimizzazione $K_{\mathrm{pseud}}$ e dalla chiave del certificato client mTLS, secondo il principio di separazione delle chiavi~\cite{sp80057}. Come limite esplicito del prototipo, l'assenza di un Secure Element o TPM sul Pi Zero W lascia queste chiavi sul filesystem della scheda SD (minaccia discussa nei capitoli~\ref{cap:protezione} e~\ref{cap:conclusioni}).
 
-\paragraph{Coda locale SQLite e avvio automatico.} Lo stato persistente del gateway risiede in un database SQLite (\file{data/gateway.db}) aperto in modalità \file{WAL} con \file{synchronous=FULL}, articolato in quattro tabelle: \file{operators} (verificatori Argon2id e stato dei blocchi PIN), \file{policy_state} (versione, hash e JSON della policy attiva), \file{gateway_meta} (contatore monotono \file{seq} e ultimo \file{acked_up_to}) ed \file{event_queue} (buste firmate in attesa di consegna).
+\paragraph{Coda locale SQLite e avvio automatico.} Lo stato persistente del gateway risiede in un database SQLite (\file{data/gateway.db}) aperto in modalità \file{WAL} con \file{synchronous=FULL}, articolato in quattro tabelle: \file{operators} (verificatori Argon2id e stato dei blocchi PIN), \file{policy_state} (versione, hash e JSON della policy attiva), \file{gateway_meta} (contatore monotono \file{last_seq}) ed \file{event_queue} (buste firmate in attesa di consegna, rimosse direttamente alla ricezione di \file{acked_up_to}).
 
 Gli eventi firmati sono sempre accodati prima di tentare la pubblicazione MQTT con QoS~1~\cite{mqtt} su TLS~1.3 mTLS~\cite{rfc8446}. Quando la rete o il broker non sono raggiungibili, gli eventi si accumulano con \file{online = false}; al ritorno della connessione il gateway ritrasmette in ordine crescente di \file{seq} tutti i messaggi non ancora confermati e li rimuove solo alla ricezione di \file{acked_up_to} dal backend (capitolo~\ref{cap:broker}).
 

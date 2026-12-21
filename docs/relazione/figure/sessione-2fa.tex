@@ -1,0 +1,41 @@
+% Diagramma di sequenza della sessione 2FA tra Arduino Uno e Raspberry Pi.
+% Incluso da capitoli/03-terminale-gateway.tex con \input{figure/sessione-2fa}.
+\begin{tikzpicture}[
+  font=\small,
+  actor/.style={draw, rounded corners=2pt, align=center, minimum width=3.4cm, minimum height=9mm, fill=white, font=\small\bfseries},
+  proc/.style={draw=gray!70, rounded corners=2pt, align=left, font=\scriptsize, fill=gray!6, inner sep=3.5pt},
+  msg/.style={-{Stealth[length=2.2mm]}, thick},
+  etich/.style={font=\scriptsize, above, inner sep=1.5pt},
+]
+  % Attori
+  \node[actor] (uno) at (0, 0) {Terminale\\[-1pt]{\normalfont\scriptsize Arduino Uno}};
+  \node[actor] (pi)  at (7.6, 0) {Gateway\\[-1pt]{\normalfont\scriptsize Raspberry Pi Zero W}};
+
+  % Linee di vita
+  \draw[dashed, gray!70] (0, -0.55) -- (0, -9.8);
+  \draw[dashed, gray!70] (7.6, -0.55) -- (7.6, -9.8);
+
+  % 1. Avvio sessione
+  \draw[msg] (0, -1.1) -- node[etich] {\file{READY}} (7.6, -1.1);
+  \draw[msg] (7.6, -1.8) -- node[etich] {\file{ARM <id>} {\scriptsize (ID casuale 64~bit)}} (0, -1.8);
+  \draw[msg] (0, -2.5) -- node[etich] {\file{ARMED <id>}} (7.6, -2.5);
+
+  % 2. Badge
+  \node[proc, anchor=east] at (-0.25, -3.35) {Badge NFC\\Crypto1 (settore~1)};
+  \draw[msg] (0, -3.55) -- node[etich] {\file{BADGE_OK <id> <uid>}} (7.6, -3.55);
+
+  % 3. Controlli pre-PIN
+  \node[proc, anchor=west] at (7.85, -4.45) {\textbf{Controlli pre-PIN:}\\1.~HMAC-SHA256(UID)\\2.~operatore noto\\3.~policy valida e attiva\\4.~non \file{PIN_LOCKED}};
+  \draw[msg, dashed] (7.6, -4.9) -- node[etich] {\file{DENY <id>} {\scriptsize (se un controllo fallisce; niente PIN)}} (0, -4.9);
+
+  % 4. Richiesta e invio PIN
+  \draw[msg] (7.6, -5.85) -- node[etich] {\file{ASK <id>}} (0, -5.85);
+  \node[proc, anchor=east] at (-0.25, -6.65) {Tastierino 3$\times$4\\6 cifre + \texttt{\#} (30~s)};
+  \draw[msg] (0, -6.85) -- node[etich] {\file{PIN <id> <6 cifre>}} (7.6, -6.85);
+
+  % 5. Verifica PIN + policy + firma
+  \node[proc, anchor=west] at (7.85, -7.85) {\textbf{Verifica e audit:}\\1.~Argon2id ($\approx$2,0~s)\\2.~contatore / blocchi\\3.~ruolo e turno locale\\4.~firma ES256 + SQLite};
+
+  % 6. Esito
+  \draw[msg] (7.6, -8.95) -- node[etich] {\file{ALLOW <id>} / \file{DENY <id>} {\scriptsize (LED 5~s)}} (0, -8.95);
+\end{tikzpicture}
