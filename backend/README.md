@@ -17,6 +17,7 @@ backend/
 │   ├── alerts.js             allarme per PIN errati ripetuti sullo stesso badge
 │   ├── api.js                API HTTP della dashboard dell'auditor (solo 127.0.0.1)
 │   ├── backup.js             cifratura dei backup e verifica dei lotti ripristinati contro Besu
+│   ├── preflight.js          regole del controllo prima della demo (scadenze, CRL, confronto con il Pi)
 │   ├── anchor/
 │   │   ├── merkle.js         albero di Merkle RFC 6962, prove di inclusione e commitment (§8.2)
 │   │   ├── anchorer.js       lotti per finestre temporali e ancoraggio con ripresa dopo interruzioni (§8.1)
@@ -37,6 +38,7 @@ backend/
 │   ├── admin-access-log.js   registro degli accessi degli amministratori di sistema
 │   ├── backup.js             backup cifrati, prova di ripristino e ripristino
 │   ├── prove-event.js        prova di inclusione di un evento, verificata contro Besu
+│   ├── preflight.js          controllo prima della demo (npm run preflight), in sola lettura
 │   └── setup-besu.sh         generazione di chiavi, genesis e permessi della rete Besu
 ├── docker-compose.yml        Mosquitto, MongoDB e Besu
 └── infra/                    configurazione di Mosquitto, MongoDB e Besu
@@ -442,6 +444,24 @@ Eseguita il 25/11/2026 con Mosquitto 2.1.2, MongoDB 8.0.38 e i vettori di `docs/
 | Seconda pubblicazione degli stessi vettori | Tre duplicati riconosciuti, nessun documento aggiunto, conferma invariata |
 | Contenuto del database | 3 eventi, indice `gateway_seq_unique`, stato `acked_up_to: 3` |
 | Utente applicativo verso il database `admin` | Accesso negato |
+
+## Controllo prima della demo
+
+`npm run preflight` dice in pochi secondi se il sistema è pronto, senza cambiare nulla (sola lettura). Funziona uguale su macOS, Linux, WSL e Windows: è uno script Node.js e usa solo `ssh` per il Pi.
+
+```bash
+cd backend
+npm run preflight                                                     # solo questo PC
+npm run preflight -- --pi gw-01 <utente>@<IP_PI>                      # in più un Raspberry Pi
+npm run preflight -- --pi gw-02 <utente>@<IP_PI> --dir '~/progetto/gateway' --identity ~/.ssh/<chiave>
+```
+
+| Dove | Che cosa controlla |
+|---|---|
+| Questo PC | `.env` valido; MongoDB, broker MQTT (con o senza mTLS), Besu e contratti, API e dashboard rispondono; scadenza di CA, certificati del broker e del backend e della CRL; chiave delle policy e file delle policy gestite; presenza di un utente `AUDITOR` attivo |
+| Raspberry Pi (via SSH) | identità del gateway; ora uguale a quella del PC e sincronizzata via rete; servizio `ac-gateway` attivo; broker a cui si collega; CA mTLS e certificato emessi da questo PC e non scaduti; chiave pubblica delle policy uguale a quella di questo PC; policy presente, non scaduta e firmata dal backend |
+
+Ogni riga è `[OK]`, `[ATTENZIONE]` (funziona, ma va sistemato presto, per esempio un certificato che scade fra meno di 30 giorni) o `[ERRORE]` (la demo fallirebbe); in caso di errori il comando esce con codice 1. Dal Pi si leggono solo dati pubblici (certificati, chiavi pubbliche, versione e scadenza della policy): un file che contiene una chiave privata non viene mai inviato. La connessione di prova al broker usa un identificativo diverso da quello del backend, quindi non lo scollega.
 
 ## Limiti noti
 

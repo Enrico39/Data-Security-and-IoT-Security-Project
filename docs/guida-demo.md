@@ -21,6 +21,12 @@ Questa guida raccoglie **in ordine di esecuzione** tutti i comandi espliciti per
    ssh <utente>@<IP_PI> "date; timedatectl | grep synchronized"
    ```
    Deve mostrare l'ora giusta e `System clock synchronized: yes`. Con l'ora sbagliata il varco nega tutto (`POLICY_EXPIRED` o `OUT_OF_SHIFT`).
+5. **Controllo finale, dopo aver avviato il backend (sezione 1):** un solo comando verifica servizi, certificati, CRL, policy e Pi (anche l'ora del punto 4), in sola lettura:
+   ```bash
+   cd backend
+   npm run preflight -- --pi gw-02 <utente>@<IP_PI> --dir '~/progetto/gateway' --identity ~/.ssh/<chiave>
+   ```
+   Deve finire con `Esito: 0 errori`. Ogni `[ERRORE]` dice cosa sistemare; un `[ATTENZIONE]` non blocca la demo.
 
 ### Preparazione da fare una sola volta (alla prova generale, non all'esame)
 
