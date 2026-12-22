@@ -72,8 +72,8 @@ Stato aggiornato al **20 dicembre 2026**.
 - [ ] **Importare la policy dei Pi nel backend alla prova generale:** `npm run policy -- import-from-pi <gateway> <utente>@<IP_PI>` per `gw-01` e `gw-02`, poi controllare `Policy remota applicata` nel log del gateway (README del backend).
 - [ ] **Verificare sul Mac** `setup-policy-key.sh` e `pki-mtls.sh crl` (OpenSSL di macOS).
 - [ ] **Cancellazione automatica delle credenziali degli addetti revocati dopo 12 mesi** (lato gateway), poi aggiornare DPIA, registro dei trattamenti, procedura 2.4 e limiti nelle conclusioni.
-- [ ] **Aggiornare `docs/guida-demo.md`:** scenario 2 con `npm run policy -- shift`; accesso alla dashboard con un utente nominativo (il token unico non vale più quando esistono utenti).
-- [ ] **Relazione, capitolo 3:** rimando alla sezione sulla policy gestita dal backend (`\ref{sec:policy-backend}`) e titolo del paragrafo sulla policy più corto.
+- [x] **Aggiornare `docs/guida-demo.md` (22 dicembre 2026):** scenario 2 con `npm run policy -- shift`; accesso alla dashboard con un utente nominativo (il token unico non vale più quando esistono utenti).
+- [x] **Relazione, capitolo 3 (21 dicembre 2026):** rimando alla sezione sulla policy gestita dal backend (`\ref{sec:policy-backend}`) e titolo del paragrafo sulla policy più corto.
 - [ ] **Verificare `start-backend.bat` su Windows** (dopo `git pull`) e controllare che `MQTT_HOST` in `gateway/.env` punti all'IP del PC scelto per la demo.
 - [ ] **Prova generale end-to-end dei 3 scenari** con tutti i componenti accesi (Arduino Uno + Pi Zero W + PC con Mosquitto/MongoDB/Besu/Dashboard).
 - [ ] **Allineamento documentazione finale:** controllare che `README.md`, `architecture_guidelines.md`, `docs/event-schema.md` e `gateway/README.md` rispecchino esattamente ciò che gira in demo, senza dichiarare protezioni non attive.

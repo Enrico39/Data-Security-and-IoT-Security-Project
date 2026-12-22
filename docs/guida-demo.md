@@ -15,6 +15,28 @@ Questa guida raccoglie **in ordine di esecuzione** tutti i comandi espliciti per
      - il Pi si collega automaticamente al Wi-Fi/hotspot salvato;
      - il servizio `ac-gateway.service` parte da solo al boot (anche completamente offline, senza aprire SSH).
 2. **Avvia Docker Desktop** sul PC e aspetta che il motore risulti attivo (*Engine running*).
+3. **Usa il PC preparato per la demo.** Il Pi si fida di un solo PC: quello che ha emesso il suo certificato mTLS e che possiede la chiave delle policy (`backend/infra/policy/policy.key`). Su un altro PC il gateway non si collega al broker e rifiuta le policy.
+4. **Controlla l'ora del Pi.** Il Pi Zero W non ha un orologio a batteria e prende l'ora dalla rete. Con il Pi già in rete:
+   ```bash
+   ssh <utente>@<IP_PI> "date; timedatectl | grep synchronized"
+   ```
+   Deve mostrare l'ora giusta e `System clock synchronized: yes`. Con l'ora sbagliata il varco nega tutto (`POLICY_EXPIRED` o `OUT_OF_SHIFT`).
+
+### Preparazione da fare una sola volta (alla prova generale, non all'esame)
+
+Con il backend acceso, sul PC della demo si importa la policy di ciascun Pi, così da quel momento la firma e il rinnovo automatico (ogni 6 ore, validità 72 ore) li gestisce il backend:
+```bash
+cd backend
+npm run policy -- import-from-pi gw-02 <utente>@<IP_PI> --dir '~/progetto/gateway' --identity ~/.ssh/<chiave>
+npm run policy -- import-from-pi gw-01 <utente>@<IP_PI>
+```
+Sul Pi, `journalctl -u ac-gateway.service -n 30 | grep "Policy remota"` deve mostrare `Policy remota applicata`. Da qui in poi **i turni si cambiano dal PC** con `npm run policy -- shift` (scenari 1 e 2): un cambio fatto sul Pi con `provision.py set-shift` verrebbe sostituito dalla policy del backend al rinnovo successivo.
+
+Serve anche un utente nominativo della dashboard con ruolo `AUDITOR` (il token si vede una sola volta: conservalo fuori dal repository):
+```bash
+cd backend
+npm run api-user -- --add demo.auditor --name "Auditor della demo" --role AUDITOR
+```
 
 ---
 
@@ -39,12 +61,9 @@ Lo script avvia in sequenza:
 
 ### Accedere alla Dashboard Auditor nel browser
 1. Apri `http://127.0.0.1:5173`.
-2. Per copiare il token negli appunti su macOS **senza stamparlo a schermo** (in un secondo terminale):
-   ```bash
-   grep '^API_AUDITOR_TOKEN=' backend/.env | cut -d= -f2- | pbcopy
-   ```
-   *(Su Windows PowerShell: `(Select-String '^API_AUDITOR_TOKEN=' backend\.env).Line.Split('=',2)[1] | Set-Clipboard`.)*
-3. Incolla il token nella schermata di login della dashboard.
+2. Incolla nella schermata di login il **token personale dell'utente `AUDITOR`** creato nella preparazione. In alto compaiono nome e ruolo.
+   - Se sul PC non esiste nessun utente nominativo (`npm run api-user -- --list` non mostra nessuno), vale ancora il token unico `API_AUDITOR_TOKEN` del file `backend/.env`. Per copiarlo negli appunti senza stamparlo a schermo su macOS: `grep '^API_AUDITOR_TOKEN=' backend/.env | cut -d= -f2- | pbcopy` *(su Windows PowerShell: `(Select-String '^API_AUDITOR_TOKEN=' backend\.env).Line.Split('=',2)[1] | Set-Clipboard`)*.
+   - Appena esiste un utente nominativo il token unico non è più accettato.
 
 ---
 
@@ -87,12 +106,12 @@ sudo systemctl start ac-gateway.service
 
 ### Scenario 1 — Credenziali corrette e operatore in turno (LED verde 5 s)
 
-1. Assicurati che il turno sia aperto (di default lo è già):
+1. Assicurati che il turno sia aperto (di default lo è già). Solo se era stato chiuso prima, dal PC in `backend/`:
    ```bash
-   # Sul Pi (solo se il turno era stato chiuso prima):
-   cd ~/progetto/gateway
-   .venv/bin/python provision.py set-shift --role technician --from 00:00 --to 23:59
+   cd backend
+   npm run policy -- shift gw-02 --role technician --from 00:00 --to 23:59
    ```
+   Entro 10 secondi il backend firma e pubblica la policy; il Pi la applica (`Policy remota applicata` nei log del gateway).
 2. **Al varco fisico:** avvicina il badge al lettore RC522 → digita il **PIN a 6 cifre** sul tastierino → `#`.
 3. **Risultato atteso:**
    - OLED: conferma + **LED verde acceso per 5 secondi** (finestra simulata di apertura).
@@ -110,25 +129,19 @@ sudo systemctl start ac-gateway.service
 
 ### Scenario 2 — Stesse credenziali fuori turno (LED rosso, accesso negato)
 
-1. **Chiudi il turno del ruolo `technician`:**
-   - *Via CLI locale sul Pi:*
-     ```bash
-     cd ~/progetto/gateway
-     .venv/bin/python provision.py set-shift --role technician --closed
-     ```
-   - *Oppure da remoto via MQTT firmato `ES256` (dal PC in `backend/`, usando una `version` maggiore dell'attuale):*
-     ```bash
-     cd backend
-     npm run publish-policy -- gw-02 <percorso_policy.json>
-     ```
+1. **Chiudi il turno del ruolo `technician`** dal PC, in `backend/`:
+   ```bash
+   cd backend
+   npm run policy -- shift gw-02 --role technician --closed
+   ```
+   Entro 10 secondi il backend firma la nuova policy (`ES256`, versione maggiore della precedente) e la pubblica sul topic del gateway; il Pi la verifica e la applica. La modifica entra anche nel registro degli amministratori.
 2. **Al varco fisico:** passa lo **stesso badge** e lo **stesso PIN a 6 cifre** dello Scenario 1.
 3. **Risultato atteso:**
    - **LED rosso**, accesso negato (`OUT_OF_SHIFT`), nonostante badge e PIN siano corretti (dimostra separazione tra autenticazione e autorizzazione locale).
    - L'evento firmato `ACCESS_DENIED` (`reason: OUT_OF_SHIFT`) arriva subito sul backend e in dashboard.
-4. **Riapri il turno prima di passare allo Scenario 3:**
+4. **Riapri il turno prima di passare allo Scenario 3** (dal PC, in `backend/`):
    ```bash
-   cd ~/progetto/gateway
-   .venv/bin/python provision.py set-shift --role technician --from 00:00 --to 23:59
+   npm run policy -- shift gw-02 --role technician --from 00:00 --to 23:59
    ```
 
 ---
@@ -188,6 +201,18 @@ npm run admin-log
 npm run admin-log -- --verify
 npm run admin-log -- --show 10
 ```
+Le modifiche di turno fatte negli scenari 1 e 2 compaiono tra le voci, attribuite a chi ha lanciato il comando.
+
+### D. Permessi per ruolo nella dashboard (minimo privilegio)
+1. Esci dalla dashboard ed entra con un utente `DPO` (o `BIOSICUREZZA`): mancano i comandi di indagine, e il DPO non vede il modulo per creare blocchi ma ha quello del diritto di accesso.
+2. Per mostrare che il rifiuto avviene sul server e non solo nell'interfaccia, dal PC (il token viene chiesto senza mostrarlo né salvarlo nella cronologia):
+   ```bash
+   read -rs -p "Token DPO: " T; echo
+   curl -s -o /dev/null -w "%{http_code}\n" -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
+     -d '{"motivazione":"Prova dei permessi per ruolo"}' http://127.0.0.1:3001/api/alerts/prova/investigate
+   unset T
+   ```
+   Risultato atteso: `403`, e nel log del backend la riga `operazione non consentita al ruolo`.
 
 ---
 
@@ -197,16 +222,19 @@ Tutti i comandi si lanciano da `~/progetto/gateway` (su `gw-02`) o `~/Data-Secur
 
 ```bash
 # Aggiungere/aggiornare un operatore con PIN casuale sicuro a 6 cifre
+# (per un gateway gestito dal backend, poi dal PC: npm run policy -- import-from-pi <gateway> <utente>@<IP_PI>)
 .venv/bin/python provision.py add-operator --id op-01 --uid <UID_HEX> --role technician
 
 # Aggiungere/aggiornare un operatore con PIN manuale di 6 cifre non banale
 .venv/bin/python provision.py add-operator --id op-01 --uid <UID_HEX> --pin <PIN_6_CIFRE> --role technician
 
-# Aprire / chiudere il turno di un ruolo
+# Aprire / chiudere il turno di un ruolo (solo per un gateway NON gestito dal backend;
+# per i gateway gestiti si usa dal PC: npm run policy -- shift <gateway> ...)
 .venv/bin/python provision.py set-shift --role technician --from 00:00 --to 23:59
 .venv/bin/python provision.py set-shift --role technician --closed
 
-# Revocare un badge
+# Revocare un badge (per un gateway gestito dal backend, prima anche dal PC:
+# npm run policy -- revoke <gateway> <pseudonimo>, altrimenti il rinnovo lo riattiva; procedura 2.2)
 .venv/bin/python provision.py revoke --uid <UID_HEX>
 
 # Sbloccare un operatore dopo blocco PIN temporaneo o definitivo (10 errori)
